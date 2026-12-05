@@ -30,17 +30,23 @@ RUN apt-get update \
         libsqlite3-0 \
         libssl-dev \
         libvpx7 \
+        patch \
         uuid-dev \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml /tmp/pipecat_assist/pyproject.toml
 COPY constraints-legacy-amd64.txt /tmp/pipecat_assist/constraints-legacy-amd64.txt
 COPY requirements*.lock /tmp/pipecat_assist/
+COPY patches/pipecat-1.14.0-expired-resumption.patch /tmp/pipecat-1.14.0-expired-resumption.patch
 RUN if [ "${LEGACY_AMD64_NUMPY}" = "true" ]; then \
         pip3 install --requirement /tmp/pipecat_assist/requirements-legacy-amd64.lock; \
     else \
         pip3 install --requirement /tmp/pipecat_assist/requirements.lock; \
-    fi
+    fi \
+    && package_dir="$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])' )/pipecat" \
+    && patch --batch --forward --fuzz=0 -p3 -d "${package_dir}" < /tmp/pipecat-1.14.0-expired-resumption.patch \
+    && python3 -c 'from pipecat.services.google.gemini_live.llm import _is_expired_session_resumption_error; assert callable(_is_expired_session_resumption_error)' \
+    && rm -f /tmp/pipecat-1.14.0-expired-resumption.patch
 COPY app/ /tmp/pipecat_assist/app/
 RUN pip3 install --no-deps /tmp/pipecat_assist && rm -rf /tmp/pipecat_assist
 
