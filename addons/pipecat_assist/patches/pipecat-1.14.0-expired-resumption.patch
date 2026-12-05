@@ -1,0 +1,196 @@
+diff --git a/src/pipecat/services/google/gemini_live/llm.py b/src/pipecat/services/google/gemini_live/llm.py
+--- a/src/pipecat/services/google/gemini_live/llm.py
++++ b/src/pipecat/services/google/gemini_live/llm.py
+@@ -129,6 +129,32 @@
+ # Connection management constants
+ MAX_CONSECUTIVE_FAILURES = 3
+ CONNECTION_ESTABLISHED_THRESHOLD = 10.0  # seconds
++
++
++def _is_expired_session_resumption_error(error: Exception) -> bool:
++    """Return whether an exception identifies Gemini's expired Live session."""
++    pending: list[BaseException] = [error]
++    seen: set[int] = set()
++    while pending:
++        current = pending.pop()
++        if id(current) in seen:
++            continue
++        seen.add(id(current))
++        message = " ".join(
++            str(value)
++            for value in (str(current), getattr(current, "message", None))
++            if value
++        ).lower()
++        code = getattr(current, "code", None)
++        if "session expired" in message and (
++            "bidigeneratecontent" in message or code == 1008
++        ):
++            return True
++        pending.extend(
++            cause for cause in (current.__cause__, current.__context__)
++            if cause is not None
++        )
++    return False
+ 
+ 
+ def _audio_token_count(details: list[ModalityTokenCount] | None) -> int | None:
+@@ -822,6 +848,7 @@
+ 
+         # Reconnection tracking
+         self._consecutive_failures = 0
++        self._connection_handshake_failures = 0
+         self._connection_start_time = None
+ 
+         self._file_api_base_url = file_api_base_url
+@@ -1414,9 +1441,9 @@
+             return
+ 
+         if session_resumption_handle:
+-            logger.info(
+-                f"Connecting to Gemini service with session_resumption_handle: {session_resumption_handle}"
+-            )
++            # The handle is a resumable-session capability; never put its value
++            # in logs.
++            logger.info("Connecting to Gemini service with session resumption")
+         else:
+             logger.info("Connecting to Gemini service")
+ 
+@@ -1571,29 +1598,105 @@
+         model = assert_given(self._settings.model)
+         if model is None:
+             raise ValueError("Gemini Live model must be specified")
+-        async with self._client.aio.live.connect(model=model, config=config) as session:
+-            logger.info("Connected to Gemini service")
+-
+-            # Mark connection start time
+-            self._connection_start_time = time.time()
+-
+-            await self._handle_session_ready(session)
+-
+-            while True:
+-                try:
+-                    turn = session.receive()
+-                    async for message in turn:
+-                        # Reset failure counter if connection has been stable
+-                        self._check_and_reset_failure_counter()
+-
+-                        await self._handle_server_message(message)
+-                except Exception as e:
+-                    if not self._disconnecting:
+-                        should_reconnect = await self._handle_connection_error(e)
+-                        if should_reconnect:
+-                            await self._reconnect()
+-                            return  # Exit this connection handler, _reconnect will start a new one
+-                    break
++
++        connected = False
++        try:
++            async with self._client.aio.live.connect(model=model, config=config) as session:
++                connected = True
++                # A completed connect handshake ends any prior handshake retry run.
++                self._connection_handshake_failures = 0
++                logger.info("Connected to Gemini service")
++
++                # Mark connection start time
++                self._connection_start_time = time.time()
++
++                await self._handle_session_ready(session)
++
++                while True:
++                    try:
++                        turn = session.receive()
++                        async for message in turn:
++                            # Reset failure counter if connection has been stable
++                            self._check_and_reset_failure_counter()
++
++                            await self._handle_server_message(message)
++                    except Exception as e:
++                        if not self._disconnecting:
++                            should_reconnect = await self._handle_connection_error(e)
++                            if should_reconnect:
++                                await self._reconnect()
++                                return  # _reconnect starts the replacement task
++                        break
++        except Exception as e:
++            if self._disconnecting:
++                return
++
++            if not connected:
++                # This counter is local to failed handshakes. A subclass may reset
++                # _consecutive_failures after a long-lived session; that must not
++                # turn repeated failed handshakes into an unbounded retry loop.
++                handshake_failures = getattr(self, "_connection_handshake_failures", 0) + 1
++                self._connection_handshake_failures = handshake_failures
++
++                # A stale resume handle can make the connect handshake fail
++                # before the receive-loop retry handler is entered. Drop only
++                # the specifically identified expired handle; the next
++                # connection is fresh and _handle_session_ready re-seeds the
++                # existing context.
++                expired_handle = (
++                    self._session_resumption_handle is not None
++                    and _is_expired_session_resumption_error(e)
++                )
++                if expired_handle:
++                    logger.warning(
++                        "Gemini session resumption expired during handshake; "
++                        "discarding handle and retrying with a fresh session"
++                    )
++                    self._session_resumption_handle = None
++                    self._ready_for_realtime_input = False
++
++                should_reconnect = await self._handle_connection_error(e)
++                if handshake_failures >= MAX_CONSECUTIVE_FAILURES:
++                    # In the base implementation, False means the error was
++                    # already pushed. Only push here when an override still
++                    # requests retry, so the fatal error is emitted once.
++                    if should_reconnect:
++                        await self.push_error(
++                            error_msg=(
++                                "Max consecutive Gemini handshake failures "
++                                f"({MAX_CONSECUTIVE_FAILURES}) reached"
++                            ),
++                            exception=e,
++                        )
++                    if self._connection_task is asyncio.current_task():
++                        self._connection_task = None
++                    return
++
++                if not should_reconnect:
++                    if self._connection_task is asyncio.current_task():
++                        self._connection_task = None
++                    return
++
++                # Bounded by MAX_CONSECUTIVE_FAILURES using the local handshake
++                # counter. Keep this task cancellable during the delay, then
++                # replace it with a new connection task.
++                delay = min(0.5 * (2 ** (handshake_failures - 1)), 2.0)
++                logger.info(f"Retrying Gemini handshake in {delay:.1f} seconds")
++                await asyncio.sleep(delay)
++                if self._disconnecting:
++                    return
++                if self._connection_task is asyncio.current_task():
++                    self._connection_task = None
++                await self._connect(
++                    session_resumption_handle=self._session_resumption_handle
++                )
++                return
++
++            # An exception after the context manager connected is not a stale
++            # handshake. Retain the normal connection-error/reconnect path.
++            should_reconnect = await self._handle_connection_error(e)
++            if should_reconnect:
++                await self._reconnect()
+ 
+     async def _handle_server_message(self, message: LiveServerMessage):
+         """Dispatch a single message from the Live API receive stream."""
+@@ -2563,6 +2666,9 @@
+ 
+         if update.resumable and update.new_handle:
+             self._session_resumption_handle = update.new_handle
++        elif not update.resumable:
++            # Do not carry forward a handle the server has declared unusable.
++            self._session_resumption_handle = None
+ 
+     async def _handle_send_error(self, error: Exception):
+         # Ignore "expected" errors that may have occurred for messages that
