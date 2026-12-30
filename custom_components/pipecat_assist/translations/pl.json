@@ -32,6 +32,14 @@
           "token": "Token API zdalnego serwera (opcjonalny)",
           "url": "Adres Pipecat Assist"
         }
+      },
+      "reconfigure": {
+        "title": "Pipecat Assist",
+        "description": "Wpisz adres serwera i token API. Dla lokalnej aplikacji pozostaw token pusty.",
+        "data": {
+          "token": "Token API zdalnego serwera (opcjonalny)",
+          "url": "Adres Pipecat Assist"
+        }
       }
     },
     "error": {

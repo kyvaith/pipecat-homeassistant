@@ -56,6 +56,13 @@ class ListenerTests(unittest.TestCase):
         with patch.dict(os.environ, SUPERVISOR_TOKEN=""):
             self.assertEqual(self.client("172.30.32.2").get(path).status_code, 401)
 
+    def test_token_rotation_invalidates_old_endpoints_and_is_not_repeated(self):
+        token = self.store.update_from_public({"rotate_satellite_secret": True}).satellite_shared_secret
+        self.assertNotEqual(token, self.secret)
+        self.assertEqual(self.store.update_from_public({}).satellite_shared_secret, token)
+        self.assertEqual(self.remote.post("/api/offer", params={"token": self.secret}).status_code, 401)
+        self.assertEqual(self.remote.post("/api/offer", params={"token": token}).status_code, 404)
+
     def test_voice_and_admin_credentials_are_separate(self):
         for path in ("/api/offer", "/sessions/room/api/offer"):
             self.assertEqual(self.remote.post(path, headers={"Authorization": "Bearer admin"}).status_code, 401)

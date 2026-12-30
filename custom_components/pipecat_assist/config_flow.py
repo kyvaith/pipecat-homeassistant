@@ -156,6 +156,14 @@ class PipecatAssistConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Connect to an already-running Pipecat Assist server."""
+        return await self._server_form("manual", user_input)
+
+    async def async_step_reconfigure(self, user_input=None):
+        """Update an existing server URL or its API token in place."""
+        self._suggested_url = self._get_reconfigure_entry().data[CONF_URL]
+        return await self._server_form("reconfigure", user_input)
+
+    async def _server_form(self, step_id, user_input):
         errors: dict[str, str] = {}
         if user_input is not None:
             self._suggested_url = user_input[CONF_URL].strip().rstrip("/")
@@ -165,9 +173,14 @@ class PipecatAssistConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except (TimeoutError, aiohttp.ClientError, ValueError):
                 errors["base"] = "cannot_connect"
             else:
+                if step_id == "reconfigure":
+                    return self.async_update_reload_and_abort(
+                        self._get_reconfigure_entry(),
+                        data_updates={CONF_URL: self._suggested_url, CONF_TOKEN: token},
+                    )
                 return await self._async_finish(self._suggested_url, token)
         return self.async_show_form(
-            step_id="manual",
+            step_id=step_id,
             data_schema=schema.Schema(
                 {
                     schema.Required(CONF_URL, default=self._suggested_url): str,

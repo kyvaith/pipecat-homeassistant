@@ -267,6 +267,20 @@ class AppSetupTests(unittest.IsolatedAsyncioTestCase):
         getter.assert_called_once_with(self.hass)
         self.assertEqual(self.posts, [])
 
+    async def test_reconfigure_server_keeps_entry_and_validates_new_credentials(self):
+        entry = SimpleNamespace(data={"url": self.url, "token": "old"})
+        self.flow._get_reconfigure_entry = Mock(return_value=entry)
+        self.flow.async_update_reload_and_abort = Mock()
+        result = await self.flow.async_step_reconfigure()
+        self.assertEqual(result["step_id"], "reconfigure")
+        self.assertNotIn("token", result["data_schema"]({}))
+        with patch.object(flow_module, "_validate_url", new_callable=AsyncMock) as validate:
+            await self.flow.async_step_reconfigure({"url": self.url, "token": "new"})
+            validate.assert_awaited_once_with(self.hass, self.url, token="new")
+        self.flow.async_update_reload_and_abort.assert_called_once_with(
+            entry, data_updates={"url": self.url, "token": "new"}
+        )
+
     async def test_manual_server_without_supervisor(self):
         with patch.dict(os.environ, {"SUPERVISOR_TOKEN": ""}):
             self.assertEqual((await self.flow.async_step_user())["step_id"], "manual")

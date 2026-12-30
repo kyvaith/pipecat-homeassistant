@@ -70,6 +70,8 @@ const UI_TRANSLATIONS = {
     "Voice accent": "Akcent głosu",
     "Number and date normalization": "Normalizacja liczb i dat",
     "Pronunciation dictionary ID": "Identyfikator słownika wymowy",
+    "Rotate satellite token on save": "Zmień token satelitów przy zapisie",
+    "Reconfigure manual devices after saving. Restart the app to end existing sessions.": "Po zapisaniu zaktualizuj urządzenia skonfigurowane ręcznie. Uruchom aplikację ponownie, aby zakończyć istniejące sesje.",
     "Transcribe my speech": "Transkrybuj moje wypowiedzi",
     "Transcription model (blank uses pipeline)": "Model transkrypcji (puste pole używa ustawień potoku)",
     "Whisper delay": "Opóźnienie Whisper",
@@ -6381,6 +6383,10 @@ function EspHomeSatellitePanel({ config, copyEspHomeUrl, updateConfig }) {
           Copy endpoint
         </Button>
       </div>
+      <Toggle label={t("Rotate satellite token on save")} checked={config.rotate_satellite_secret}
+        onChange={(checked) => updateConfig((draft) => ({ ...draft, rotate_satellite_secret: checked }))} />
+      {config.rotate_satellite_secret &&
+        <p className="field-help">{t("Reconfigure manual devices after saving. Restart the app to end existing sessions.")}</p>}
       <div className="form-grid satellite-settings">
         <Field label="Device-reachable host override" wide>
           <input
@@ -6469,7 +6475,7 @@ function EspHomeSatellitePanel({ config, copyEspHomeUrl, updateConfig }) {
         </Field>
       </div>
       <p className="field-help">
-        Save Runtime after changing the host. The endpoint is regenerated with the same secret.
+        Save Runtime after changing the host. The secret changes only when you select rotation.
         Follow-up 0 disables continuous conversation; playback prebuffer trades latency for jitter
         tolerance.
       </p>

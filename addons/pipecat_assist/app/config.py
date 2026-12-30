@@ -1712,10 +1712,14 @@ class ConfigStore:
         current = self.load()
         data = current.model_dump()
         data.update(payload)
+        rotate = data.pop("rotate_satellite_secret", False) is True
         for key in ("openai_api_key", "longlived_token", "satellite_shared_secret"):
             incoming = payload.get(key)
             if incoming in (None, "", REDACTED):
                 data[key] = getattr(current, key)
+
+        if rotate:
+            data["satellite_shared_secret"] = secrets.token_urlsafe(32)
 
         current_integrations = {item.id: item for item in current.integrations}
         for item in data.get("integrations", []):

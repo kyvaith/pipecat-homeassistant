@@ -32,6 +32,14 @@
           "token": "Remote server API token (optional)",
           "url": "Pipecat Assist URL"
         }
+      },
+      "reconfigure": {
+        "title": "Pipecat Assist",
+        "description": "Enter the server URL and its API token. Leave the token empty for the local app.",
+        "data": {
+          "token": "Remote server API token (optional)",
+          "url": "Pipecat Assist URL"
+        }
       }
     },
     "error": {
