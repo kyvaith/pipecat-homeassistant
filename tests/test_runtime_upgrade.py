@@ -56,6 +56,8 @@ from app.mcp_bridge import (
 from app.speechmatics_legacy import SpeechmaticsRealtimeSTTService
 from app.text_agent import run_text_conversation
 from mcp.client.session_group import StreamableHttpParameters
+from mcp.shared.exceptions import MCPError
+from mcp_types import INVALID_REQUEST, CallToolResult, TextContent
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.flows import FlowsFunctionSchema
@@ -716,6 +718,95 @@ class MCPUpgradeTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         MCP_CALL_HISTORY.clear()
         MCP_TOOLS_SCHEMA_CACHE.clear()
+
+    async def test_expired_session_retries_once_as_one_logical_call(self):
+        client = RecordingMCPClient(server_params=StreamableHttpParameters(url="http://ha/api/mcp"))
+        first, second = AsyncMock(), AsyncMock()
+        first.call_tool.side_effect = MCPError(INVALID_REQUEST, "Session not found")
+        second.call_tool.return_value = CallToolResult(content=[TextContent(type="text", text="Done")])
+        args = {"enabled": False, "level": 0}
+        with (
+            patch.object(client, "_open_session", side_effect=[first, second]),
+            patch.object(client, "_drop_session") as drop,
+        ):
+            self.assertEqual(await client.call_tool("set", args), "Done")
+        drop.assert_awaited_once_with(first)
+        second.call_tool.assert_awaited_once_with("set", arguments=args)
+        self.assertEqual([item["ok"] for item in MCP_CALL_HISTORY], [True])
+
+    async def test_streamable_http_reinitializes_a_rejected_session_id(self):
+        from aiohttp import web
+        from aiohttp.test_utils import TestServer
+
+        calls = []
+        sessions = []
+
+        async def endpoint(request):
+            body = await request.json()
+            if "id" not in body:
+                return web.Response(status=202)
+            reply = {"jsonrpc": "2.0", "id": body["id"]}
+            if body["method"] == "initialize":
+                sessions.append(str(len(sessions) + 1))
+                reply["result"] = {
+                    "protocolVersion": "2025-11-25",
+                    "serverInfo": {"name": "local", "version": "1"},
+                    "capabilities": {"tools": {}},
+                }
+                return web.json_response(reply, headers={"Mcp-Session-Id": sessions[-1]})
+            if body["method"] == "tools/call":
+                calls.append(request.headers.get("Mcp-Session-Id"))
+                if calls[-1] == "1":
+                    reply["error"] = {"code": INVALID_REQUEST, "message": "Session not found"}
+                    return web.json_response(reply, status=404)
+                reply["result"] = {"content": [{"type": "text", "text": "OK"}]}
+            elif body["method"] == "tools/list":
+                reply["result"] = {"tools": [{"name": "read", "inputSchema": {"type": "object"}}]}
+            else:
+                reply["result"] = {}
+            return web.json_response(reply)
+
+        app = web.Application()
+        app.router.add_post("/mcp", endpoint)
+        async with TestServer(app) as server, asyncio.timeout(10):
+            async with HomeAssistantMCPBridge(str(server.make_url("/mcp"))) as bridge:
+                self.assertEqual(await bridge.call_tool("read", {}), "OK")
+                self.assertEqual(await bridge.call_tool("read", {}), "OK")
+        self.assertEqual(calls, ["1", "2", "2"])
+
+    async def test_repeated_expiration_is_bounded(self):
+        client = RecordingMCPClient(server_params=StreamableHttpParameters(url="http://ha/api/mcp"))
+        session = AsyncMock()
+        session.call_tool.side_effect = MCPError(INVALID_REQUEST, "Session terminated")
+        with (
+            patch.object(client, "_open_session", return_value=session),
+            patch.object(client, "_drop_session"),
+            self.assertRaisesRegex(RuntimeError, "Session terminated"),
+        ):
+            await client.call_tool("set", {})
+        self.assertEqual(session.call_tool.await_count, 2)
+        self.assertEqual([item["ok"] for item in MCP_CALL_HISTORY], [False])
+
+    async def test_action_is_never_replayed_for_uncertain_or_tool_failures(self):
+        client = RecordingMCPClient(server_params=StreamableHttpParameters(url="http://ha/api/mcp"))
+        for failure in (
+            TimeoutError("404 not found"),
+            MCPError(-32603, "Session terminated"),
+            MCPError(INVALID_REQUEST, "Session terminated before the request completed"),
+            CallToolResult(is_error=True, content=[TextContent(type="text", text="Session not found")]),
+        ):
+            session = AsyncMock()
+            session.call_tool.side_effect = [failure]
+            with (
+                self.subTest(failure=failure),
+                patch.object(client, "_open_session", return_value=session),
+                patch.object(client, "_drop_session") as drop,
+                self.assertRaises(RuntimeError),
+            ):
+                await client.call_tool("toggle", {})
+            session.call_tool.assert_awaited_once()
+            drop.assert_not_awaited()
+            self.assertFalse(MCP_CALL_HISTORY[-1]["ok"])
 
     async def test_tool_error_is_not_reported_as_success(self):
         client = RecordingMCPClient(

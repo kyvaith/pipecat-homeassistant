@@ -18,6 +18,7 @@ from loguru import logger
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 from mcp.client.session_group import StreamableHttpParameters
 from mcp.shared.exceptions import MCPError
+from mcp_types import INVALID_REQUEST
 
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.services.llm_service import LLMService
@@ -236,17 +237,33 @@ def _finish_history_item(
 class RecordingMCPClient(MCPClient):
     """Pipecat MCP client that records tool calls for the Runtime UI."""
 
+    async def _call_with_session_recovery(self, name: str, arguments: dict[str, Any]):
+        # MCP 2.3 reports a rejected session ID as INVALID_REQUEST. A timeout,
+        # a tool error or an interrupted reply can mean the action already ran.
+        for attempt in range(2):
+            session = await self._open_session(as_owner=False)
+            try:
+                return await session.call_tool(name, arguments=arguments)
+            except MCPError as err:
+                if err.code != INVALID_REQUEST or err.message not in {
+                    "Session not found", "Session terminated",
+                }:
+                    raise
+                # Pipecat checks session identity under its lifecycle lock, so
+                # concurrent failures cannot tear down a replacement session.
+                await self._drop_session(session)
+                if attempt:
+                    raise
+                logger.warning("MCP session expired before '{}', reconnecting once", name)
+
     async def call_tool(self, function_name: str, arguments: dict[str, Any]) -> str:
         history_item, started = _new_history_item(function_name, dict(arguments or {}))
         logger.debug("Calling mcp tool '{}'", function_name)
         results = None
         error = ""
         try:
-            # Pipecat has no public SDK-session accessor; keep this dependency
-            # isolated and covered by the real MCP transport regression tests.
-            session = await self._open_session(as_owner=False)
-            results = await session.call_tool(function_name, arguments=arguments)
-            if getattr(results, "isError", False):
+            results = await self._call_with_session_recovery(function_name, arguments)
+            if getattr(results, "is_error", False) or getattr(results, "isError", False):
                 error = "MCP server reported a tool error"
         except Exception as err:
             error = f"Error calling mcp tool {function_name}: {err}"
