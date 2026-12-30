@@ -30,6 +30,24 @@ Assistant. It lets you talk to speech-to-speech realtime models, build custom
 Pipecat pipelines from cloud and local AI services, and keep Home Assistant
 device control through MCP.
 
+## New in 0.2.8 · Ready when you speak
+
+**Your ESPHome satellite stays ready. GPT-Live connects when microphone audio arrives.**
+The first words are buffered while the session opens, and an idle connection closes
+automatically. You can cap follow-up questions or keep talking hands-free.
+
+Gemini Live now hears your first question in WebRTC even with greetings disabled.
+An expired Gemini session can recover with the conversation history intact.
+Pipecat **1.19.0** also brings streaming OpenAI Realtime speech synthesis,
+multilingual transcription hints, Soniox echo cancellation and finer control over
+how Cartesia reads names, dates and numbers.
+
+> **Upgrading from an earlier version?** Update the app and HACS integration together.
+> Older versions exposed configuration and the satellite token on the network.
+> In **Runtime → ESPHome satellite**, select **Rotate satellite token on save**,
+> save, update manual endpoints and restart the app. Use the authenticated
+> Home Assistant proxy for the dashboard. See the [full release notes and migration steps](docs/releases/v0.2.8.md).
+
 ## What Pipecat Assist offers
 
 - **Realtime voice assistants** over WebRTC, with Gemini Live as the default
@@ -351,7 +369,7 @@ The repository includes the `va_pipecat` ESPHome external component:
 
 ```yaml
 external_components:
-  - source: github://kyvaith/pipecat-homeassistant@dev
+  - source: github://kyvaith/pipecat-homeassistant@v0.2.8
     components: [va_pipecat]
 
 api:
@@ -373,8 +391,18 @@ created. See [the component reference](components/va_pipecat/README.md) and
 [architecture notes](docs/architecture/esphome-satellite.md) for the full
 configuration and conversation lifecycle.
 
-Standalone `pipecat-esp32` clients remain supported through the SmallWebRTC
-`/api/offer` endpoint.
+Standalone `pipecat-esp32` clients can send the satellite token as a Bearer
+credential to the SmallWebRTC `/api/offer` endpoint. A card configured with
+a direct `url` can use `satellite_token` for direct WebRTC. Everyone with
+access to that dashboard configuration can read it. Prefer the standard
+HA proxy by leaving both fields empty.
+
+For a separate Pipecat server, set `PIPECAT_API_TOKEN` in the server
+environment. Use a private HTTPS endpoint, then use **Reconfigure** on the
+Home Assistant integration to enter its address and API token. The app
+trusts local loopback clients, the HA host on the Supervisor bridge and
+Supervisor Ingress. Do not expose port 7860 publicly or place an unauthenticated
+reverse proxy on a trusted address.
 
 ## Vision services
 
@@ -385,7 +413,7 @@ candidate for future AI Tasks that analyze image attachments.
 
 ## Development
 
-The add-on source is in `addons/pipecat_assist`. Version 0.2 uses Pipecat 1.14.0
+The add-on source is in `addons/pipecat_assist`. Version 0.2.8 uses Pipecat 1.19.0
 and Python 3.12 or 3.13. The container includes Python 3.12; no Home Assistant
 Core Python upgrade is needed. Cloud credentials are never part of an image.
 

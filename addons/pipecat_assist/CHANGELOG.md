@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.8
+
+- Restrict management and streaming access, remove secrets from status and
+  dashboard responses, and add satellite token rotation. **Rotate the token
+  after upgrading** and update manual endpoints.
+- Upgrade Pipecat 1.14 to 1.19.0. Initialize silent-start WebRTC sessions
+  correctly and recover expired Gemini Live connections with bounded retries.
+- Open ESPHome GPT-Live sessions on microphone audio. Add a follow-up limit,
+  custom voice IDs, optional input transcription and Realtime TTS.
+- Support Soniox echo cancellation and session recovery, Deepgram usage
+  redaction, Cartesia pronunciation controls and the new ElevenLabs default.
+- Use Core's Supervisor client for app setup. Improve satellite reconnects,
+  interrupt handling and slow-client behavior.
+
+See the [0.2.8 migration guide and release notes](https://github.com/kyvaith/pipecat-homeassistant/releases/tag/v0.2.8).
+
 ## 0.2.7
 
 - Escape the dashboard card name before rendering it as HTML, preventing
