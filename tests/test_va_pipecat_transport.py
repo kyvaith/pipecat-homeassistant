@@ -37,14 +37,14 @@ class VaPipecatTransportTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_binary_input_becomes_pcm16_input_frame(self):
         audio = bytes(range(64))
-        frame = await self.serializer.deserialize(audio)
+        (frame,) = await self.serializer.deserialize(audio)
         self.assertIsInstance(frame, InputAudioRawFrame)
         self.assertEqual(frame.audio, audio)
         self.assertEqual(frame.sample_rate, INPUT_SAMPLE_RATE)
         self.assertEqual(frame.num_channels, CHANNELS)
 
     async def test_odd_length_pcm_input_is_rejected(self):
-        self.assertIsNone(await self.serializer.deserialize(b"\x00"))
+        self.assertEqual(await self.serializer.deserialize(b"\x00"), [])
 
     async def test_output_audio_is_sent_without_reencoding(self):
         audio = bytes(range(128))
@@ -53,29 +53,29 @@ class VaPipecatTransportTests(unittest.IsolatedAsyncioTestCase):
             sample_rate=OUTPUT_SAMPLE_RATE,
             num_channels=CHANNELS,
         )
-        self.assertEqual(await self.serializer.serialize(frame), audio)
+        self.assertEqual(await self.serializer.serialize(frame), [audio])
 
     async def test_rtvi_phase_is_translated_to_compact_json(self):
         frame = OutputTransportMessageUrgentFrame(
             message={"label": "rtvi-ai", "type": "bot-started-speaking", "data": {}}
         )
-        wire = await self.serializer.serialize(frame)
+        (wire,) = await self.serializer.serialize(frame)
         self.assertEqual(json.loads(wire)["phase"], "speaking")
 
     async def test_device_interrupt_becomes_pipeline_interruption(self):
-        frame = await self.serializer.deserialize('{"type":"interrupt"}')
+        (frame,) = await self.serializer.deserialize('{"type":"interrupt"}')
         self.assertIsInstance(frame, InterruptionWorkerFrame)
 
     async def test_browser_preserves_original_rtvi_text_and_whitespace(self):
         serializer = VaPipecatFrameSerializer(_never_terminal, browser_rtvi=True)
         message = {"label": "rtvi-ai", "type": "bot-output", "data": {"text": " sł", "final": False}}
         frame = OutputTransportMessageUrgentFrame(message=message)
-        wire = json.loads(await serializer.serialize(frame))
+        wire = json.loads((await serializer.serialize(frame))[0])
         self.assertEqual(wire, {"type": "rtvi", "message": message})
         self.assertEqual(serializer.protocol.assistant_text, "")
 
     async def test_pipeline_interruption_waits_for_semantic_rtvi_event(self):
-        self.assertIsNone(await self.serializer.serialize(InterruptionFrame()))
+        self.assertEqual(await self.serializer.serialize(InterruptionFrame()), [])
 
     def test_websocket_parameters_match_the_device_contract(self):
         params = websocket_transport_params(

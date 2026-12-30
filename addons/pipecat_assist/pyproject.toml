@@ -10,7 +10,7 @@ dependencies = [
     "loguru>=0.7.2",
     "openai>=1.99.0",
     "pillow>=10.0.0",
-    "pipecat-ai[runner,openai,google,mcp,webrtc,websocket,deepgram,speechmatics,anthropic,aws,aws-nova-sonic]==1.14.0",
+    "pipecat-ai[runner,openai,google,mcp,webrtc,websocket,deepgram,speechmatics,anthropic,aws,aws-nova-sonic]==1.19.0",
     "pydantic>=2.8.0",
     "python-dotenv>=1.0.1",
     "uvicorn[standard]>=0.30.0",

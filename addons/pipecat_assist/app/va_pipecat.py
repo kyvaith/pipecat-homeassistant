@@ -106,43 +106,44 @@ class VaPipecatFrameSerializer(FrameSerializer):
         self._probe_peak = 0
         self._probe_energy = 0
 
-    async def serialize(self, frame: Frame) -> str | bytes | None:
+    async def serialize(self, frame: Frame) -> list[str | bytes]:
         if isinstance(frame, OutputAudioRawFrame):
-            return frame.audio
+            return [frame.audio]
 
         if isinstance(frame, InterruptionFrame):
             # The RTVI observer emits bot-interrupted for this same pipeline
             # event and has enough context to distinguish barge-in from an
             # explicit stop. Serializing both produced duplicate interrupts.
-            return None
+            return []
 
         if isinstance(frame, (EndFrame, CancelFrame)):
-            return self.protocol.phase_message("idle", terminal=True)
+            return [self.protocol.phase_message("idle", terminal=True)]
 
         if isinstance(frame, (OutputTransportMessageFrame, OutputTransportMessageUrgentFrame)):
             if self.browser_rtvi:
-                return json.dumps({"type": "rtvi", "message": frame.message}, ensure_ascii=False)
-            return self.protocol.on_rtvi_message(frame.message)
+                return [json.dumps({"type": "rtvi", "message": frame.message}, ensure_ascii=False)]
+            message = self.protocol.on_rtvi_message(frame.message)
+            return [message] if message is not None else []
 
-        return None
+        return []
 
-    async def deserialize(self, data: str | bytes) -> Frame | None:
+    async def deserialize(self, data: str | bytes) -> list[Frame]:
         if isinstance(data, bytes):
             if not data or len(data) % 2:
-                return None
+                return []
             self._probe_input_audio(data)
-            return InputAudioRawFrame(
+            return [InputAudioRawFrame(
                 audio=data,
                 sample_rate=INPUT_SAMPLE_RATE,
                 num_channels=CHANNELS,
-            )
+            )]
 
         action = self.protocol.client_action(data)
         if action == "wake":
             self._reset_audio_probe()
         if action in {"interrupt", "stop"}:
-            return InterruptionWorkerFrame()
-        return None
+            return [InterruptionWorkerFrame()]
+        return []
 
 
 def websocket_transport_params(

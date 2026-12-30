@@ -137,8 +137,8 @@ class ServiceConstructionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(service, DeepgramSTTService)
         self.assertEqual(service.settings.model, "nova-3")
         self.assertEqual(service.settings.language, "de")
-        self.assertEqual(service._build_connect_kwargs()["model"], "nova-3")
-        self.assertEqual(service._build_connect_kwargs()["language"], "de")
+        self.assertEqual(dict(service._query_params())["model"], "nova-3")
+        self.assertEqual(dict(service._query_params())["language"], "de")
         await service.cleanup()
         integration.default_stt_model = "nova-2"
         service = _build_stt_service(config, flow)
