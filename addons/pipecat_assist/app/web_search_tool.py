@@ -11,6 +11,7 @@ from openai import AsyncOpenAI
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 
 from app.config import DEFAULT_GEMINI_TEXT_MODEL
+from app.time_context import local_time_context
 
 if TYPE_CHECKING:
     from pipecat.services.llm_service import FunctionCallParams
@@ -18,6 +19,15 @@ if TYPE_CHECKING:
 
 WEB_SEARCH_TOOL_NAME = "web_search"
 SearchRunner = Callable[[str], Awaitable[str]]
+
+
+def search_prompt(query: str) -> str:
+    return (
+        f"{local_time_context()} Resolve relative dates using this time. "
+        "For current events, check the event date and flag stale or unverified information. "
+        "Answer in at most two short sentences suitable for speech in the question's language. "
+        f"Omit URLs, citations and markdown. Question: {query}"
+    )
 
 
 async def run_openai_web_search(api_key: str, model: str, query: str) -> str:
@@ -32,11 +42,7 @@ async def run_openai_web_search(api_key: str, model: str, query: str) -> str:
         model=model,
         tools=[{"type": "web_search"}],
         tool_choice="required",
-        input=(
-            "Answer in at most 2 short sentences suitable for being read aloud, "
-            "in the same language as the question. Do not include URLs, citations, "
-            f"or markdown. Question: {query}"
-        ),
+        input=search_prompt(query),
     )
     return (getattr(response, "output_text", "") or "").strip() or "I could not find a useful web result."
 
@@ -49,17 +55,12 @@ async def run_gemini_web_search(api_key: str, model: str, query: str) -> str:
         return "No search query was provided."
 
     model_name = (model or DEFAULT_GEMINI_TEXT_MODEL).removeprefix("models/")
-    prompt = (
-        "Answer in at most 2 short sentences suitable for being read aloud, "
-        "in the same language as the question. Do not include URLs, citations, "
-        f"or markdown. Question: {query}"
-    )
     async with httpx.AsyncClient(timeout=20.0) as client:
         response = await client.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
             headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
             json={
-                "contents": [{"parts": [{"text": prompt}]}],
+                "contents": [{"parts": [{"text": search_prompt(query)}]}],
                 "tools": [{"google_search": {}}],
             },
         )

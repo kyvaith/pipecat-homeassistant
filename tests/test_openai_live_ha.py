@@ -124,6 +124,10 @@ class OpenAILiveAssistTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen[0]["type"], "session.start")
         self.assertEqual(seen[0]["session"]["model"], "gpt-live-1")
         self.assertEqual(seen[0]["session"]["audio"]["output"]["voice"], "cedar")
+        session = seen[0]["session"]
+        stamp = session["instructions"].splitlines()[-1]
+        self.assertRegex(stamp, r"Local date and time: .+\d{4}-\d\d-\d\d \d\d:\d\d[+-]\d\d:\d\d\.")
+        self.assertTrue(session["delegation"]["responses"]["instructions"].endswith(stamp))
         self.assertEqual(seen[1]["type"], "session.input_audio.append")
 
     async def test_provider_error_returns_websocket_error_not_fallback(self):

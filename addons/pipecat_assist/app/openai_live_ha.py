@@ -22,6 +22,8 @@ from pipecat.services.openai.live.llm import OpenAILiveLLMService
 from pipecat.turns.user_turn_strategies import ExternalUserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
+from app.time_context import local_time_context
+
 
 TURN_QUIET_SECONDS = 1.2
 START_TIMEOUT_SECONDS = 12
@@ -84,14 +86,25 @@ class HAOpenAILiveLLMService(OpenAILiveLLMService):
         # The SDK models voice as a string. Custom voices are a reference
         # on the wire, while built-in voice names must stay strings.
         if message.get("type") == "session.start":
-            session = message["session"]
+            # A satellite may open many sessions with the same service. Stamp
+            # each outgoing session without accumulating dates in saved prompts.
+            stamp = local_time_context()
+            session = dict(message["session"])
+            session["instructions"] = f"{session.get('instructions') or ''}\n\n{stamp}".strip()
+            delegation = session.get("delegation") or {}
+            responses = delegation.get("responses")
+            if isinstance(responses, dict):
+                instructions = f"{responses.get('instructions') or ''}\n\n{stamp}".strip()
+                session["delegation"] = {
+                    **delegation, "responses": {**responses, "instructions": instructions},
+                }
             audio = session.get("audio") or {}
             output = audio.get("output") or {}
             voice = output.get("voice")
             if isinstance(voice, str) and voice.startswith("voice_"):
                 output = {**output, "voice": {"id": voice}}
-                session = {**session, "audio": {**audio, "output": output}}
-                message = {**message, "session": session}
+                session["audio"] = {**audio, "output": output}
+            message = {**message, "session": session}
         await super()._ws_send(message)
 
     @property
