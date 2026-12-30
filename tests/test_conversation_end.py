@@ -1,4 +1,4 @@
-"""German, English and Polish farewell detection."""
+"""Spanish, German, English and Polish farewell detection."""
 
 import sys
 import unittest
@@ -10,6 +10,14 @@ from app.main import _should_end_conversation
 
 
 class ConversationEndTests(unittest.TestCase):
+    def test_spanish_farewells_only_match_whole_utterances(self):
+        for text in ("¡Adiós!", "Hasta mañana", "Nada, gracias.", "Vale, ya está.",
+                     "Muchas gracias", "Gracias, eso es todo", "Buenas noches", "Déjalo"):
+            self.assertTrue(_should_end_conversation(text), text)
+        for text in ("Gracias, y apaga la cocina", "¿Ya está la lavadora?",
+                     "Déjalo a 22", "Buenas noches, apaga todo", "No", "Vale"):
+            self.assertFalse(_should_end_conversation(text), text)
+
     def test_german_farewells_end(self):
         for text in ("Tschüss!", "Gern geschehen, bis dann!", "Mach's gut.", "Einen schönen Tag noch!", "Tschüß", "Danke, das war's.", "Das wars", "Ende.", "Okay, fertig",
                      "Gespräch beenden", "Bis später!", "Auf Wiedersehen"):

@@ -1994,7 +1994,7 @@ def _legacy_should_end_conversation(*texts: str | None) -> bool:
 
 
 def _conversation_end_text(text: str | None) -> str:
-    raw = str(text or "").replace("ł", "l").replace("Ł", "L").replace("ß", "ss")
+    raw = str(text or "").casefold().replace("ł", "l")
     normalized = unicodedata.normalize("NFKD", raw)
     ascii_text = normalized.encode("ascii", "ignore").decode("ascii").lower()
     ascii_text = re.sub(r"[^a-z0-9']+", " ", ascii_text)
@@ -2005,6 +2005,7 @@ def _should_end_conversation(*texts: str | None) -> bool:
     """Return true when the user or assistant clearly closes the conversation."""
 
     phrase_patterns = (
+        r"^(?:(?:vale|ok|bueno|no|nada|ya esta|eso es todo|muchas|gracias) )*(?:gracias|nada mas|ya esta|eso es todo|dejalo|callate|adios|hasta luego|hasta manana|buenas noches)$",
         r"\b(to wszystko|wystarczy|dziekuje to wszystko|dzieki to wszystko)\b",
         r"\b(dziekuje koniec|dzieki koniec|ok koniec|okej koniec|dobra koniec)\b",
         r"\b(koniec rozmowy|konczymy rozmowe|zakoncz rozmowe|zakonczmy rozmowe)\b",

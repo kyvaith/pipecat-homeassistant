@@ -23,6 +23,12 @@ const END_CONVERSATION_PATTERNS = [
   /\b(milego dnia|do uslyszenia|do zobaczenia|na razie)\b/,
   /\b(have a nice day|talk to you later|see you later)\b/,
 ];
+const COMPLETE_FAREWELLS = [
+  /^(?:(?:vale|ok|bueno|no|nada|ya esta|eso es todo|muchas|gracias) )*(?:gracias|nada mas|ya esta|eso es todo|dejalo|callate|adios|hasta luego|hasta manana|buenas noches)$/,
+  /^(?:ok |danke |gern geschehen |einen )?(tschuss|auf wiedersehen|bis spater|bis bald|bis dann|ciao|mach[ ']s gut|machs gut|schonen tag noch|schonen abend noch)$/,
+  /\b(das war's|das wars|das war es|das ist alles|gesprach beenden|beende das gesprach|gesprach ende|hor auf zuzuhoren)\b/,
+  /^(?:ok |okay |danke )?(?:ende|fertig|stopp|stop)$/,
+];
 const SHORT_END_CONVERSATION_PATTERN =
   /^(?:ok|okej|dobra|no|dziekuje|dzieki|thanks|thank you)?\s*(?:koniec|wystarczy|goodbye|bye)\s*$/;
 const CARD_TRANSLATIONS = {
@@ -323,10 +329,11 @@ function isRtviAssistantTextType(type) {
   return rtviAssistantTextPriority(type) > 0;
 }
 
-function shouldEndConversation(text) {
+function shouldEndConversation(text, complete = true) {
   const clean = String(text || "")
     .replace(/ł/g, "l")
     .replace(/Ł/g, "L")
+    .replace(/[ßẞ]/g, "ss")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
@@ -335,6 +342,7 @@ function shouldEndConversation(text) {
     .trim();
   if (!clean) return false;
   return SHORT_END_CONVERSATION_PATTERN.test(clean)
+    || (complete && COMPLETE_FAREWELLS.some((pattern) => pattern.test(clean)))
     || END_CONVERSATION_PATTERNS.some((pattern) => pattern.test(clean));
 }
 
@@ -1510,6 +1518,7 @@ class PipecatAssistCard extends HTMLElement {
   }
 
   finishAssistantTurn(resumeLocalSpeech = true) {
+    const farewell = shouldEndConversation(this.assistantTurnText);
     if (this.assistantTurnFinishTimer) {
       clearTimeout(this.assistantTurnFinishTimer);
       this.assistantTurnFinishTimer = undefined;
@@ -1530,7 +1539,7 @@ class PipecatAssistCard extends HTMLElement {
     this.streamAssistantMessageId = "";
     this.ttsEstimatedDuration = 0;
     this.ignoreLocalSpeechUntil = Date.now() + 900;
-    if (this.endConversationPending) {
+    if (this.endConversationPending || farewell) {
       this.finishConversationAfterAssistant(350);
       return;
     }
@@ -1597,7 +1606,7 @@ class PipecatAssistCard extends HTMLElement {
       this.currentUserUpdatedAt = now;
     }
     this.setCurrentUserCaption(this.currentUserText, startsNewUserTurn);
-    if (shouldEndConversation(`${this.currentUserText} ${this.partialTranscript}`)) {
+    if (shouldEndConversation(`${this.currentUserText} ${this.partialTranscript}`, finalEvent)) {
       this.requestConversationEnd(9000);
     }
   }
@@ -1652,7 +1661,7 @@ class PipecatAssistCard extends HTMLElement {
     this.lastAssistantTextAt = Date.now();
     this.ignoreLocalSpeechUntil = Date.now() + 1200;
     this.setCurrentAssistantCaption(this.assistantTurnText);
-    if (shouldEndConversation(this.assistantTranscript)) {
+    if (shouldEndConversation(this.assistantTranscript, false)) {
       this.requestConversationEnd(5000);
     }
   }

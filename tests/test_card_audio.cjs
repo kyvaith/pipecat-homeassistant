@@ -18,6 +18,23 @@ function cardClass() {
   return { Card, context };
 }
 
+test('both voice panels wait for complete Spanish and German farewells', () => {
+  const { context } = cardClass();
+  const editor = fs.readFileSync(path.join(root, 'addons/pipecat_assist/ui-src/src/main.jsx'), 'utf8');
+  const declarations = editor.slice(editor.indexOf('const END_CONVERSATION_PATTERNS'), editor.indexOf('const ASSISTANT_CARD_TRANSLATIONS'));
+  const matcher = editor.slice(editor.indexOf('function shouldEndConversation'), editor.indexOf('function assistantCardT'));
+  const inEditor = vm.runInNewContext(declarations + matcher + 'shouldEndConversation');
+  for (const match of [context.shouldEndConversation, inEditor]) {
+    for (const text of ['¡Adiós!', 'Gracias', 'Hasta mañana', 'Tschüß', 'Okay, fertig', 'Bis später!']) {
+      assert.equal(match(text, false), false, text);
+      assert.equal(match(text), true, text);
+    }
+    for (const text of ['Gracias, y apaga la cocina', 'Déjalo a 22', 'Stopp die Musik im Büro']) {
+      assert.equal(match(text), false, text);
+    }
+  }
+});
+
 test('dashboard names render as escaped text, not HTML', () => {
   const { Card } = cardClass();
   const card = new Card();
