@@ -562,6 +562,7 @@ class FlowConfig(BaseModel):
     speed: float = Field(default=1.0, ge=0.25, le=1.5)
     language: str | None = "en"
     instructions: str = DEFAULT_INSTRUCTIONS
+    live_instructions: str = ""
     greeting: str = "Greet the user briefly and wait for their request."
     transcription_model: str = "gpt-realtime-whisper"
     noise_reduction: Literal["off", "near_field", "far_field"] = "near_field"
@@ -858,6 +859,7 @@ def _gemini_flow_from_existing(flow: FlowConfig) -> FlowConfig:
         id=flow.id,
         name="Gemini Live Home Assistant",
         instructions=flow.instructions,
+        live_instructions=flow.live_instructions,
         greeting=flow.greeting,
         language=flow.language,
         mcp_enabled=flow.mcp_enabled,

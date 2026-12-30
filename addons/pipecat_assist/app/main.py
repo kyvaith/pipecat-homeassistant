@@ -5302,7 +5302,11 @@ def _openai_live_service(
 
     backend = _openai_live_backend(config, integration)
     tool_target = None
-    instructions = _effective_instructions(flow)
+    # Keep the household context and tool instructions on the backend when
+    # a distinct voice prompt is configured. Existing flows share both.
+    voice_flow = flow
+    if flow.live_instructions.strip():
+        voice_flow = flow.model_copy(update={"instructions": flow.live_instructions.strip()})
     if backend is not None:
         tool_target = _build_llm_service(config, flow, backend_integration=backend)
         context = LLMContext(tools=tools_schema) if tools_schema else LLMContext()
@@ -5317,7 +5321,7 @@ def _openai_live_service(
         delegation = OpenAILiveLLMService.ResponsesDelegation(
             settings=OpenAIResponsesLLMService.Settings(
                 model=backend_model,
-                system_instruction=instructions,
+                system_instruction=_effective_instructions(flow),
                 **({"reasoning": OpenAIResponsesReasoningConfig(effort=effort)} if effort else {}),
             )
         )
@@ -5331,7 +5335,7 @@ def _openai_live_service(
             model=integration.default_realtime_model or DEFAULT_OPENAI_LIVE_MODEL,
             voice=integration.default_voice or DEFAULT_OPENAI_REALTIME_VOICE,
             system_instruction=(
-                instructions + "\nDelegate requests requiring Home Assistant tools, web search, "
+                _effective_instructions(voice_flow) + "\nDelegate requests requiring Home Assistant tools, web search, "
                 "or deeper reasoning to your backend. Never claim an action succeeded without its result."
             ),
         ),

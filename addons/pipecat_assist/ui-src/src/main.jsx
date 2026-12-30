@@ -99,6 +99,9 @@ const UI_TRANSLATIONS = {
     "Integration": "Integracja",
     "Step enabled": "Krok aktywny",
     "Instructions": "Instrukcje",
+    "Voice instructions (optional)": "Instrukcje dla modelu głosowego (opcjonalne)",
+    "Backend instructions": "Instrukcje dla modelu zaplecza",
+    "Leave blank to share backend instructions with the voice model.": "Pozostaw puste, aby model głosowy korzystał z instrukcji zaplecza.",
     "No greeting": "Bez powitania",
     "Greeting": "Powitanie",
     "Announce web search": "Zapowiadaj web search",
@@ -928,6 +931,7 @@ const defaultFlow = {
   voice: GEMINI_LIVE_VOICE,
   speed: 1,
   language: "en",
+  live_instructions: "",
   instructions:
     "You are a realtime Home Assistant voice agent. Speak naturally and briefly. Use Home Assistant MCP tools only when the user clearly asks to control, inspect, or automate the home. Never invent device state. If a room, device, or action is ambiguous, ask one short clarification.",
   greeting: "Greet the user briefly and wait for their request.",
@@ -2900,6 +2904,7 @@ function PipelineView({
   const flowSupported = derivedMode === "composed";
   const selectedTone = selectedStep ? stepTone(selectedStep.kind) : "neutral";
   const modelIntegration = flowModelIntegration(config, flow);
+  const isGptLive = modelIntegration?.kind === "openai_live";
   const showOpenAiBargeIn = derivedMode === "realtime" && modelIntegration?.kind === "openai";
   const sttStep = flow.steps.find((step) => step.kind === "stt" && step.enabled);
   const sttIntegration = config.integrations.find((item) => item.id === sttStep?.integration_id);
@@ -3121,7 +3126,14 @@ function PipelineView({
           <>
             <div className="divider" />
             <div className="form-grid">
-              <Field label={t("Instructions")} wide>
+              {isGptLive && (
+                <Field label={t("Voice instructions (optional)")} wide>
+                  <textarea rows={4} value={flow.live_instructions ?? ""}
+                    placeholder={t("Leave blank to share backend instructions with the voice model.")}
+                    onChange={(event) => updateFlow((draft) => ({ ...draft, live_instructions: event.target.value }))} />
+                </Field>
+              )}
+              <Field label={t(isGptLive ? "Backend instructions" : "Instructions")} wide>
                 <textarea rows={8} value={flow.instructions} onChange={(event) => updateFlow((draft) => ({ ...draft, instructions: event.target.value }))} />
               </Field>
               <Toggle

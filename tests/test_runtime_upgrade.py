@@ -181,6 +181,26 @@ class ServiceConstructionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(event.session.delegation.type, "responses")
         self.assertEqual(event.session.delegation.responses["model"], "gpt-5.4-mini")
         self.assertEqual(event.session.delegation.responses["tools"][0]["name"], "GetState")
+        self.assertIn(flow.instructions, event.session.instructions)
+        self.assertIn(flow.instructions, event.session.delegation.responses["instructions"])
+        await live.cleanup()
+
+    async def test_gpt_live_custom_voice_prompt_is_separate_from_backend_context(self):
+        config, flow, integration = composed("openai_live", default_model="gpt-5.4-mini")
+        flow.live_instructions = "Speak Polish."
+        flow.instructions = "Confirm which light to use."
+        flow = _flow_with_mcp_context(flow, SimpleNamespace(prompt_context="Kitchen lights"))
+        live, _ = _openai_live_service(config, flow, integration, None)
+        live._context = LLMContext()
+        live.send_client_event = AsyncMock()
+        await live._send_session_config()
+        session = live.send_client_event.await_args.args[0].session
+        self.assertIn("Speak Polish.", session.instructions)
+        self.assertIn("Never claim an action succeeded", session.instructions)
+        self.assertNotIn("Kitchen lights", session.instructions)
+        backend_prompt = session.delegation.responses["instructions"]
+        self.assertIn(flow.instructions, backend_prompt)
+        self.assertNotIn("Speak Polish.", backend_prompt)
         await live.cleanup()
 
     async def test_gpt_live_delegates_to_configured_text_worker_without_reusing_voice_key(self):
@@ -192,8 +212,12 @@ class ServiceConstructionTests(unittest.IsolatedAsyncioTestCase):
             id="local", name="Local", kind="openai_compatible", enabled=True,
             base_url="http://local:8000/v1", default_model="local-model",
         ))
+        flow.live_instructions = "Speak Polish."
         live, target = _openai_live_service(config, flow, integration, None)
         self.assertEqual(live.base_url, "wss://voice.example/v1/live/sessions")
+        self.assertIn(flow.live_instructions, live.settings.system_instruction)
+        self.assertIn(flow.instructions, target.settings.system_instruction)
+        self.assertNotIn(flow.live_instructions, target.settings.system_instruction)
         self.assertIs(live._delegation.backend.llm, target)
         self.assertEqual(target._client.api_key, "not-needed")
         self.assertEqual(target.settings.model, "local-model")
