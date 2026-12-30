@@ -30,6 +30,27 @@ Assistant. It lets you talk to speech-to-speech realtime models, build custom
 Pipecat pipelines from cloud and local AI services, and keep Home Assistant
 device control through MCP.
 
+## Community preview · Unreleased
+
+**Give your assistant a voice on a Raspberry Pi.** Connect a USB speakerphone,
+press Enter to talk, or let the Pi listen for a wake word locally. Start with
+the [Raspberry Pi satellite guide](clients/pi_satellite/README.md).
+
+- **Gemini Live** can search Google from the voice session and still use
+  Home Assistant tools. In **Web Search**, enable **Use Google Search directly
+  in Gemini Live**. This uses the Gemini Live key and leaves the separate
+  search provider idle for that session.
+- **GPT-Live** can speak in short replies while its backend follows detailed
+  tool instructions. Set **Voice instructions (optional)** in the model step,
+  or leave it blank to keep sharing the backend instructions. Each new
+  session gets the app host's date, time and UTC offset.
+- **Local models** can keep a leading `<think>` block out of both speech and
+  chat. The editor also places steps in execution order when you click them.
+
+These changes are under development after 0.2.8. The
+[community review](docs/community-forks.md) credits the contributors and
+explains which ideas we adapted, deferred or already had.
+
 ## New in 0.2.8 · Ready when you speak
 
 **Your ESPHome satellite stays ready. GPT-Live connects when microphone audio arrives.**
@@ -283,8 +304,16 @@ Pipecat Assist supports two realtime runtime families:
 Provider integrations are intentionally split by capability. OpenAI Realtime
 and Gemini Live are speech-to-speech providers; OpenAI Cloud and Google Gemini
 Cloud are composed/text providers. Session Memory and Web Search are separate
-pipeline steps. Web Search selects a cloud LLM provider such as OpenAI Cloud or
-Google Gemini Cloud, while Home Assistant device control remains on MCP.
+pipeline steps. By default, Web Search selects a cloud LLM provider such as
+OpenAI Cloud or Google Gemini Cloud. Device control stays on MCP. Native
+Google Search is optional for Gemini Live voice sessions. Turn it off before
+switching to a different model with the same Web Search step.
+
+For **OpenAI-compatible** chat, enter the server's base URL. For **Ollama**,
+the default is `http://localhost:11434/v1` inside the app. If Ollama runs on
+another host, use its address as seen from the app. If either endpoint needs
+authentication, enter a key in that integration. Both keep their credentials
+separate from the OpenAI cloud key.
 
 Official Pipecat Flows support is enabled for composed realtime pipelines.
 It uses `pipecat.flows`, now included in Pipecat itself, rather than the frozen
