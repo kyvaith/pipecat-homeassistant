@@ -5602,7 +5602,7 @@ async def _run_bot_session(
                 integration=integration,
                 local_turn_detection=bool(_enabled_step(flow, "vad")),
                 inference_on_context_initialization=(
-                    not is_esphome_satellite and (not is_browser_pcm or bool(flow.greeting.strip()))
+                    not is_esphome_satellite and bool(flow.greeting.strip())
                 ),
             )
         else:
@@ -5699,7 +5699,9 @@ async def _run_bot_session(
             logger.info("Client connected to flow {}", flow.id)
             if _flow_enabled(flow):
                 logger.warning("Pipecat Flows are ignored for speech-to-speech runtime {}", provider_kind)
-            if provider_kind == "openai_live" or is_esphome_satellite or is_browser_pcm or flow.greeting.strip():
+            # Gemini needs the initial context even when a WebRTC caller
+            # has no greeting. Suppress inference above until speech arrives.
+            if provider_kind in {"gemini", "openai_live"} or is_esphome_satellite or is_browser_pcm or flow.greeting.strip():
                 await worker.queue_frames([LLMRunFrame()])
 
         @transport.event_handler("on_client_disconnected")

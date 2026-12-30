@@ -181,6 +181,10 @@ async def webrtc(args, pcm, client, config):
             self.speech_end_time = 0.0
 
         async def recv(self):
+            # SDP/ICE negotiation can take seconds. Never dump a backlog of
+            # pre-connection silence into the audio track.
+            if self.pts == 0:
+                self.started = time.monotonic()
             await asyncio.sleep(
                 max(0, self.started + self.pts / 16000 - time.monotonic())
             )
