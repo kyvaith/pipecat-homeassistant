@@ -19,7 +19,7 @@ from app.config import (
     RuntimeConfig,
 )
 from app.mcp_bridge import CombinedMCPBridge
-from app.openai_endpoint import openai_api_key
+from app.openai_endpoint import LOCAL_CHAT_KINDS, local_chat_endpoint, openai_api_key
 from app.web_search_tool import WEB_SEARCH_TOOL_NAME, run_gemini_web_search, run_openai_web_search
 
 CONVERSATION_END_SYSTEM_HINT = (
@@ -252,7 +252,18 @@ async def run_text_conversation(
             "error": "unsupported_text_provider",
         }
 
-    if provider_kind in {"gemini", "gemini_cloud"}:
+    local_url = ""
+    if provider_kind in LOCAL_CHAT_KINDS:
+        try:
+            local_url, api_key = local_chat_endpoint(integration)
+        except ValueError as err:
+            return {
+                "speech": str(err),
+                "conversation_id": conversation_id,
+                "continue_conversation": False,
+                "error": "missing_provider_endpoint",
+            }
+    elif provider_kind in {"gemini", "gemini_cloud"}:
         api_key = (integration.api_key if integration else "") or os.getenv("GOOGLE_API_KEY", "")
     elif provider_kind == "aws_bedrock":
         api_key = "bedrock"
@@ -260,8 +271,6 @@ async def run_text_conversation(
         api_key = openai_api_key(integration, "LLM", config.openai_api_key)
     else:
         api_key = (integration.api_key if integration else "") or config.openai_api_key
-    if provider_kind == "ollama" and not api_key:
-        api_key = "ollama"
     if not api_key:
         return {
             "speech": "Pipecat Assist is missing an API key for the selected model provider.",
@@ -483,7 +492,9 @@ async def run_text_conversation(
             )
         else:
             client_kwargs: dict[str, Any] = {"api_key": api_key}
-            if integration and integration.base_url and provider_kind in {"openai", "openai_cloud", "openai_compatible", "ollama"}:
+            if local_url:
+                client_kwargs["base_url"] = local_url
+            elif integration and integration.base_url and provider_kind in {"openai", "openai_cloud"}:
                 client_kwargs["base_url"] = integration.base_url
             if provider_kind in {"gemini", "gemini_cloud"}:
                 client_kwargs["base_url"] = (

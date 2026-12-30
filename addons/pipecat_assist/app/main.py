@@ -109,7 +109,9 @@ from app.mcp_bridge import (
 from app.session_memory import SESSION_MEMORY
 from app.openai_endpoint import (
     LOCAL_API_KEY_PLACEHOLDER,
+    LOCAL_CHAT_KINDS,
     OPENAI_REALTIME_URL,
+    local_chat_endpoint,
     openai_api_key as _openai_api_key,
     openai_base_url as _openai_base_url,
     openai_realtime_url as _openai_realtime_url,
@@ -4685,6 +4687,11 @@ def _runtime_flow_errors(config: RuntimeConfig, flow: FlowConfig) -> list[str]:
             continue
         if not integration.enabled:
             errors.append(f"{integration.name} is disabled.")
+        if kind == "llm" and integration.kind in LOCAL_CHAT_KINDS:
+            try:
+                local_chat_endpoint(integration)
+            except ValueError as err:
+                errors.append(str(err))
         if kind == "stt":
             vad_step = _enabled_step(flow, "vad")
             provider_turns = not vad_step or (vad_step.settings or {}).get("mode") == "provider"
@@ -5248,6 +5255,7 @@ def _build_llm_service(
     if integration.kind == "openai_compatible":
         from pipecat.services.openai.llm import OpenAILLMService
 
+        base_url, api_key = local_chat_endpoint(integration)
         settings_kwargs: dict[str, Any] = {
             "model": model or integration.default_model,
             "system_instruction": _effective_instructions(flow),
@@ -5255,15 +5263,17 @@ def _build_llm_service(
         if flow.max_output_tokens:
             settings_kwargs["max_tokens"] = flow.max_output_tokens
         return OpenAILLMService(
-            api_key=integration.api_key or "not-needed",
-            base_url=integration.base_url or None,
+            api_key=api_key,
+            base_url=base_url,
             settings=OpenAILLMService.Settings(**settings_kwargs),
         )
     if integration.kind == "ollama":
         from pipecat.services.ollama.llm import OLLamaLLMService
 
+        base_url, api_key = local_chat_endpoint(integration)
         return OLLamaLLMService(
-            base_url=integration.base_url or "http://localhost:11434/v1",
+            base_url=base_url,
+            api_key=api_key,
             settings=OLLamaLLMService.Settings(
                 model=model or integration.default_model or "llama3.2",
                 system_instruction=_effective_instructions(flow),
@@ -5292,6 +5302,8 @@ def _openai_live_backend(config: RuntimeConfig, integration: IntegrationConfig) 
     backend = config.integration(integration.delegation_integration_id)
     if not backend or backend.kind not in COMPOSED_STEP_PROVIDER_KINDS["llm"]:
         raise RuntimeError("GPT-Live client delegation needs a text LLM integration.")
+    if backend.kind in LOCAL_CHAT_KINDS:
+        local_chat_endpoint(backend)
     return _require_integration(backend, "GPT-Live delegation", fields=())
 
 

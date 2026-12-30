@@ -6,6 +6,18 @@ from app.config import IntegrationConfig
 
 OPENAI_REALTIME_URL = "wss://api.openai.com/v1/realtime"
 LOCAL_API_KEY_PLACEHOLDER = "not-needed"
+LOCAL_CHAT_KINDS = {"ollama", "openai_compatible"}
+
+
+def local_chat_endpoint(integration: IntegrationConfig) -> tuple[str, str]:
+    """Local chat never borrows a cloud key or an SDK default destination."""
+    url = integration.base_url.strip()
+    key = integration.api_key.strip()
+    if integration.kind == "ollama":
+        return url or "http://localhost:11434/v1", key or "ollama"
+    if integration.kind != "openai_compatible" or not url:
+        raise ValueError(f"{integration.name} needs a base URL")
+    return url, key or LOCAL_API_KEY_PLACEHOLDER
 
 
 def openai_base_url(integration: IntegrationConfig | None) -> str:

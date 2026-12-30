@@ -387,6 +387,7 @@ class ServiceConstructionTests(unittest.IsolatedAsyncioTestCase):
                 config, flow, _integration = composed(
                     kind,
                     default_model="test-model",
+                    base_url="http://local:8000/v1" if kind == "openai_compatible" else "",
                     access_key_id="test",
                     secret_key="test",
                     endpoint="https://test.openai.azure.com",
@@ -462,6 +463,38 @@ class ServiceConstructionTests(unittest.IsolatedAsyncioTestCase):
             ExternalUserTurnStrategies,
         )
         await service.cleanup()
+
+    async def test_local_chat_never_inherits_a_cloud_key_or_destination(self):
+        for kind, url, key, expected_url, expected_key in (
+            ("ollama", "", "", "http://localhost:11434/v1", "ollama"),
+            ("openai_compatible", "http://local/v1", "", "http://local/v1", "not-needed"),
+            ("ollama", "https://proxy/v1", "local-key", "https://proxy/v1", "local-key"),
+        ):
+            config, flow, integration = composed(kind, base_url=url)
+            integration.api_key = key
+            config.openai_api_key = "cloud-key-must-not-leak"
+            flow.mcp_enabled = False
+            service = _build_llm_service(config, flow)
+            self.assertEqual(service._client.api_key, expected_key)
+            self.assertEqual(str(service._client.base_url).rstrip("/"), expected_url)
+            await service.cleanup()
+            message = SimpleNamespace(content="Hello", tool_calls=[], model_dump=lambda **kw: {})
+            client = AsyncMock()
+            client.chat.completions.create.return_value = SimpleNamespace(
+                choices=[SimpleNamespace(message=message)]
+            )
+            with patch("app.text_agent.AsyncOpenAI", return_value=client) as factory:
+                await run_text_conversation(config, text="Hi", flow_id=flow.id, language="en", conversation_id=None)
+            factory.assert_called_once_with(base_url=expected_url, api_key=expected_key)
+
+    async def test_missing_compatible_endpoint_stops_before_contacting_any_server(self):
+        config, flow, _ = composed("openai_compatible", base_url="  ")
+        with self.assertRaisesRegex(ValueError, "base URL"):
+            _build_llm_service(config, flow)
+        with patch("app.text_agent.AsyncOpenAI") as factory:
+            result = await run_text_conversation(config, text="Hi", flow_id=flow.id, language="en", conversation_id=None)
+        self.assertEqual(result["error"], "missing_provider_endpoint")
+        factory.assert_not_called()
 
     async def test_ha_conversation_custom_openai_uses_the_same_endpoint(self):
         config, flow, integration = composed(base_url="http://local-ai:8000/v1")

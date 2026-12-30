@@ -2721,6 +2721,9 @@ function validatePipeline(config, flow) {
     if (!integration.enabled) {
       errors.push(`${integration.name} is disabled.`);
     }
+    if (step.kind === "llm" && integration.kind === "openai_compatible" && !integration.base_url?.trim()) {
+      errors.push(`${integration.name} needs a base URL.`);
+    }
     const allowed = allowedProvidersForStep(step.kind, derivedMode);
     if (allowed && !allowed.includes(integration.kind)) {
       errors.push(`${integration.name} cannot be used as ${step.kind.toUpperCase()}.`);
@@ -4669,6 +4672,7 @@ function IntegrationSettings({
     return (
       <SettingsSection title="Local model server">
         <TextSetting integration={integration} field="base_url" label="Base URL" updateIntegration={updateIntegration} wide />
+        <SecretSetting integration={integration} field="api_key" label="API key (optional)" updateIntegration={updateIntegration} />
         <TextSetting integration={integration} field="default_model" label="Model" updateIntegration={updateIntegration} />
       </SettingsSection>
     );
