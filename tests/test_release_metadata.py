@@ -61,6 +61,12 @@ class ReleaseMetadataTests(unittest.TestCase):
             )
         )
         self.assertEqual(component_version, version)
+        ui = addon / "app" / "ui"
+        index = (ui / "index.html").read_text(encoding="utf-8")
+        for asset in ("index.js", "index.css"):
+            with self.subTest(asset=asset):
+                self.assertTrue((ui / asset).is_file())
+                self.assertIn(f'"./{asset}?v={version}"', index)
         for path, name in (
             (
                 ROOT / "custom_components/pipecat_assist/www/pipecat-assist-card.js",
