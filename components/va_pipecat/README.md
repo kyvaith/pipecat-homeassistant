@@ -27,7 +27,7 @@ dynamic native API actions in ESPHome; do not publish the URL as a text entity.
 
 ```yaml
 external_components:
-  - source: github://kyvaith/pipecat-homeassistant@v0.2.8
+  - source: github://kyvaith/pipecat-homeassistant@v0.2.9
     components:
       - va_pipecat
 

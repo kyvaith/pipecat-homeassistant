@@ -12,9 +12,9 @@ checked promising changes against the current app, Home Assistant integration
 and satellite protocol. The priorities were everyday usefulness, compatibility
 with existing pipelines, privacy and a way to test each change. The links below
 point to the original contributions or the fork where no patch was needed.
-The changes described here are **unreleased**.
+The selected changes ship in [Pipecat Assist 0.2.9](releases/v0.2.9.md).
 
-## Changes adapted for this branch
+## Changes adapted for 0.2.9
 
 | Fork | Branches | What we took and how it changed |
 | --- | ---: | --- |
@@ -59,7 +59,7 @@ Local tests include a real HTTP MCP session rollover, a loopback WebSocket
 with simulated audio, Gemini tool configuration, local model streaming,
 editor ordering and both voice panels. The frontend also builds with Vite.
 
-Before release, verify ALSA capture and playback on a Pi, test a wake word
+When setting up a satellite, verify ALSA capture and playback on a Pi, test a wake word
 in room noise, and try a real Gemini Live voice search alongside a harmless
 Home Assistant status query. Check GPT-Live delegation with separate prompts
 in both the app and classic Assist. This review did not use a production

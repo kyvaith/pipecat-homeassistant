@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.9
+
+- Turn a Raspberry Pi with a USB speakerphone into a voice satellite.
+  Start conversations from the keyboard or use local wake word detection.
+- Enable Google Search directly in Gemini Live alongside Home Assistant
+  tools. Existing pipelines keep their search provider by default.
+- Give GPT-Live separate voice and backend instructions. Include the local
+  date, time and UTC offset in new sessions and web search requests.
+- Reconnect once if the MCP server explicitly rejects a stale session.
+  Report tool errors and avoid replaying commands after timeouts.
+- Keep local model credentials separate from the OpenAI cloud key.
+  **Check your OpenAI-compatible base URL and integration key before
+  updating.** Local chat templates now get one system instruction and
+  leading `<think>` blocks stay out of speech and chat.
+- Insert editor steps in execution order, improve drag and drop, and
+  display voice test errors. Recognize Spanish goodbyes and wait for
+  complete Spanish and German farewells in both voice panels.
+
+See the [0.2.9 upgrade notes and satellite setup guide](https://github.com/kyvaith/pipecat-homeassistant/releases/tag/v0.2.9).
+
 ## 0.2.8
 
 - Restrict management and streaming access, remove secrets from status and

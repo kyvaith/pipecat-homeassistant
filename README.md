@@ -30,9 +30,9 @@ Assistant. It lets you talk to speech-to-speech realtime models, build custom
 Pipecat pipelines from cloud and local AI services, and keep Home Assistant
 device control through MCP.
 
-## Community preview · Unreleased
+## New in 0.2.9 · Give your assistant a voice on a Raspberry Pi
 
-**Give your assistant a voice on a Raspberry Pi.** Connect a USB speakerphone,
+**A Raspberry Pi can now join your Home Assistant voice setup.** Connect a USB speakerphone,
 press Enter to talk, or let the Pi listen for a wake word locally. Start with
 the [Raspberry Pi satellite guide](clients/pi_satellite/README.md).
 
@@ -44,12 +44,16 @@ the [Raspberry Pi satellite guide](clients/pi_satellite/README.md).
   tool instructions. Set **Voice instructions (optional)** in the model step,
   or leave it blank to keep sharing the backend instructions. Each new
   session gets the app host's date, time and UTC offset.
-- **Local models** can keep a leading `<think>` block out of both speech and
-  chat. The editor also places steps in execution order when you click them.
+- **Local models** keep a leading `<think>` block out of speech and chat.
+  Custom OpenAI-compatible servers need an explicit base URL. Set the key
+  on the local integration if your server requires one.
+- **Home Assistant tools** can reconnect once when the MCP server reports
+  an expired session. A timeout never triggers this retry.
 
-These changes are under development after 0.2.8. The
-[community review](docs/community-forks.md) credits the contributors and
-explains which ideas we adapted, deferred or already had.
+Update the app and HACS integration together, then restart Home Assistant.
+See the [0.2.9 release notes](docs/releases/v0.2.9.md) for setup details
+and the [community review](docs/community-forks.md) for the contributors
+behind these improvements.
 
 ## New in 0.2.8 · Ready when you speak
 
@@ -63,7 +67,7 @@ Pipecat **1.19.0** also brings streaming OpenAI Realtime speech synthesis,
 multilingual transcription hints, Soniox echo cancellation and finer control over
 how Cartesia reads names, dates and numbers.
 
-> **Upgrading from an earlier version?** Update the app and HACS integration together.
+> **Upgrading from before 0.2.8?** Update the app and HACS integration together.
 > Older versions exposed configuration and the satellite token on the network.
 > In **Runtime → ESPHome satellite**, select **Rotate satellite token on save**,
 > save, update manual endpoints and restart the app. Use the authenticated
@@ -403,7 +407,7 @@ The repository includes the `va_pipecat` ESPHome external component:
 
 ```yaml
 external_components:
-  - source: github://kyvaith/pipecat-homeassistant@v0.2.8
+  - source: github://kyvaith/pipecat-homeassistant@v0.2.9
     components: [va_pipecat]
 
 api:
@@ -447,7 +451,7 @@ candidate for future AI Tasks that analyze image attachments.
 
 ## Development
 
-The add-on source is in `addons/pipecat_assist`. Version 0.2.8 uses Pipecat 1.19.0
+The add-on source is in `addons/pipecat_assist`. Version 0.2.9 uses Pipecat 1.19.0
 and Python 3.12 or 3.13. The container includes Python 3.12; no Home Assistant
 Core Python upgrade is needed. Cloud credentials are never part of an image.
 
