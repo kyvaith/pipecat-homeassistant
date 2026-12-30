@@ -64,6 +64,13 @@ def strict_nullable(schema):
 class HAOpenAILiveLLMService(OpenAILiveLLMService):
     """Observe Live turn progress without replacing Pipecat's delegation handling."""
 
+    async def _disconnect(self):
+        # A peer that stops reading microphone audio can stall the closing
+        # handshake. Do not spend ten more seconds waiting after HA timed out.
+        if self._websocket is not None:
+            self._websocket.close_timeout = 1.5
+        await super()._disconnect()
+
     async def _ws_send(self, message):
         # The SDK models voice as a string. Custom voices are a reference
         # on the wire, while built-in voice names must stay strings.
