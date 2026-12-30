@@ -2748,10 +2748,31 @@ def _turn_detection(flow: FlowConfig):
     )
 
 
-def _noise_reduction(flow: FlowConfig):
+def _noise_reduction(flow: FlowConfig, integration: IntegrationConfig | None = None):
     if flow.noise_reduction == "off":
         return None
-    return InputAudioNoiseReduction(type=flow.noise_reduction)
+    return InputAudioNoiseReduction(
+        type=flow.noise_reduction,
+        strength=integration.noise_reduction_strength if integration else None,
+    )
+
+
+def _realtime_transcription(flow: FlowConfig, integration: IntegrationConfig | None):
+    if integration and not integration.realtime_transcription_enabled:
+        return None
+    model = (integration.default_stt_model.strip() if integration else "") or flow.transcription_model
+    options = {}
+    if integration and model == "gpt-realtime-whisper":
+        options["delay"] = integration.realtime_transcription_delay or None
+    if integration and model in {"gpt-transcribe", "gpt-live-transcribe"}:
+        for key in ("keywords", "languages"):
+            value = getattr(integration, f"transcription_{key}")
+            items = [item.strip() for item in value.split(",") if item.strip()]
+            if items:
+                options[key] = items
+    if "languages" not in options:
+        options["language"] = _runtime_language(flow, integration)
+    return InputAudioTranscription(model=model, **options)
 
 
 def _runtime_language(
@@ -2802,12 +2823,9 @@ def _session_properties(
     return SessionProperties(
         audio=AudioConfiguration(
             input=AudioInput(
-                transcription=InputAudioTranscription(
-                    model=flow.transcription_model,
-                    language=_runtime_language(flow, integration),
-                ),
+                transcription=_realtime_transcription(flow, integration),
                 turn_detection=_turn_detection(flow) if vad_enabled else None,
-                noise_reduction=_noise_reduction(flow) if vad_enabled else None,
+                noise_reduction=_noise_reduction(flow, integration) if vad_enabled else None,
             ),
             output=AudioOutput(voice=voice or flow.voice, speed=_runtime_speed(flow, integration)),
         ),
@@ -5238,6 +5256,7 @@ def _openai_live_service(
     llm = (service_class or HAOpenAILiveLLMService)(
         api_key=_integration_api_key(integration, "GPT-Live"),
         base_url=_openai_live_url(integration),
+        safety_identifier=integration.safety_identifier.strip() or None,
         settings=OpenAILiveLLMService.Settings(
             model=integration.default_realtime_model or DEFAULT_OPENAI_LIVE_MODEL,
             voice=integration.default_voice or DEFAULT_OPENAI_REALTIME_VOICE,

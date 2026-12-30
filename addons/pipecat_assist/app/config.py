@@ -195,6 +195,12 @@ class IntegrationConfig(BaseModel):
     default_model: str = ""
     default_realtime_model: str = ""
     default_stt_model: str = ""
+    realtime_transcription_enabled: bool = True
+    realtime_transcription_delay: Literal["", "minimal", "low", "medium", "high", "xhigh"] = ""
+    transcription_keywords: str = ""
+    transcription_languages: str = ""
+    noise_reduction_strength: float | None = Field(default=None, ge=0, le=1)
+    safety_identifier: str = ""
     default_tts_model: str = ""
     default_voice: str = ""
     organization: str = ""

@@ -62,6 +62,14 @@ const UI_TRANSLATIONS = {
     "Delegation": "Delegowanie",
     "Backend integration": "Integracja zaplecza",
     "Backend model": "Model zaplecza",
+    "Transcribe my speech": "Transkrybuj moje wypowiedzi",
+    "Transcription model (blank uses pipeline)": "Model transkrypcji (puste pole używa ustawień potoku)",
+    "Whisper delay": "Opóźnienie Whisper",
+    "Keywords, comma separated": "Słowa kluczowe oddzielone przecinkami",
+    "Language codes, comma separated": "Kody języków oddzielone przecinkami",
+    "Noise reduction strength (0–1)": "Siła redukcji szumu (0–1)",
+    "Pseudonymous safety identifier (optional)": "Pseudonimowy identyfikator bezpieczeństwa (opcjonalny)",
+    "Voice name or custom voice_ ID": "Nazwa głosu lub własny identyfikator voice_",
     "Live WebSocket endpoint (optional)": "Adres WebSocket Live (opcjonalny)",
     "Save runtime": "Zapisz runtime",
     "Reset defaults": "Przywróć domyślne",
@@ -4283,6 +4291,30 @@ function IntegrationSettings({
             capability="realtime"
           />
           <TextSetting integration={integration} field="default_voice" label="Voice" updateIntegration={updateIntegration} />
+          <Field label={t("Noise reduction strength (0–1)")}>
+            <input type="number" step="0.05" min="0" max="1" value={integration.noise_reduction_strength ?? ""}
+              onChange={(event) => {
+                const value = event.target.value;
+                updateIntegration(integration.id, (item) => ({
+                  ...item, noise_reduction_strength: value === "" ? null : Math.max(0, Math.min(1, Number(value))),
+                }));
+              }} />
+          </Field>
+          <Toggle label={t("Transcribe my speech")} checked={integration.realtime_transcription_enabled !== false}
+            onChange={(checked) => updateIntegration(integration.id, (item) => ({ ...item, realtime_transcription_enabled: checked }))} />
+          {integration.realtime_transcription_enabled !== false && <>
+            <TextSetting integration={integration} field="default_stt_model" label={t("Transcription model (blank uses pipeline)")} updateIntegration={updateIntegration} />
+            {["", "gpt-realtime-whisper"].includes(integration.default_stt_model || "") &&
+              <Field label={t("Whisper delay")}>
+                <select value={integration.realtime_transcription_delay || ""} onChange={(event) => updateIntegration(integration.id, (item) => ({ ...item, realtime_transcription_delay: event.target.value }))}>
+                  {["", "minimal", "low", "medium", "high", "xhigh"].map((item) => <option key={item} value={item}>{item || "auto"}</option>)}
+                </select>
+              </Field>}
+            {["gpt-transcribe", "gpt-live-transcribe"].includes(integration.default_stt_model) && <>
+              <TextSetting integration={integration} field="transcription_keywords" label={t("Keywords, comma separated")} updateIntegration={updateIntegration} />
+              <TextSetting integration={integration} field="transcription_languages" label={t("Language codes, comma separated")} updateIntegration={updateIntegration} />
+            </>}
+          </>}
         </SettingsSection>
       </>
     );
@@ -4299,7 +4331,8 @@ function IntegrationSettings({
         </SettingsSection>
         <SettingsSection title="Realtime">
           <TextSetting integration={integration} field="default_realtime_model" label="Live model" updateIntegration={updateIntegration} />
-          <TextSetting integration={integration} field="default_voice" label="Voice" updateIntegration={updateIntegration} />
+          <TextSetting integration={integration} field="default_voice" label={t("Voice name or custom voice_ ID")} updateIntegration={updateIntegration} />
+          <TextSetting integration={integration} field="safety_identifier" label={t("Pseudonymous safety identifier (optional)")} updateIntegration={updateIntegration} wide />
         </SettingsSection>
         <SettingsSection title={t("Delegation")}>
           <Field label={t("Backend integration")}>
