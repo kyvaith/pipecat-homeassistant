@@ -167,6 +167,7 @@ def websocket_transport_params(
         audio_out_channels=CHANNELS,
         audio_out_10ms_chunks=4,
         audio_out_auto_silence=False,
+        write_timeout_secs=5.0,
         audio_out_end_silence_secs=0,
         serializer=VaPipecatFrameSerializer(
             should_end_conversation,

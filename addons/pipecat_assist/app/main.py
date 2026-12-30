@@ -950,7 +950,7 @@ def _static_models_for(integration: IntegrationConfig, capability: str) -> list[
         if capability == "stt":
             values = [integration.default_stt_model or DEFAULT_OPENAI_STT_MODEL, DEFAULT_OPENAI_STT_MODEL]
         elif capability == "tts":
-            values = [integration.default_tts_model or DEFAULT_OPENAI_TTS_MODEL, DEFAULT_OPENAI_TTS_MODEL]
+            values = [integration.default_tts_model or DEFAULT_OPENAI_TTS_MODEL, DEFAULT_OPENAI_TTS_MODEL, "gpt-realtime-2.1-mini"]
         else:
             values = [integration.default_model or DEFAULT_OPENAI_TEXT_MODEL, DEFAULT_OPENAI_TEXT_MODEL]
     elif integration.kind == "gemini":
@@ -2189,6 +2189,14 @@ async def _google_cloud_tts_audio(
     return _wav_from_pcm(audio, sample_rate=sample_rate, sample_width=2, channels=1), "audio/wav", "wav"
 
 
+def _cartesia_options(integration: IntegrationConfig) -> dict[str, str]:
+    return {
+        key: value
+        for key in ("accent", "normalization", "pronunciation_dict_id")
+        if (value := getattr(integration, "cartesia_" + key).strip())
+    }
+
+
 async def _cartesia_tts_audio(
     *,
     integration: IntegrationConfig,
@@ -2200,6 +2208,7 @@ async def _cartesia_tts_audio(
 ) -> tuple[bytes, str, str]:
     payload: dict[str, Any] = {
         "model_id": model or DEFAULT_CARTESIA_MODEL,
+        **_cartesia_options(integration),
         "transcript": text,
         "voice": {"mode": "id", "id": voice or DEFAULT_CARTESIA_VOICE},
         "output_format": {
@@ -2310,6 +2319,43 @@ async def _soniox_tts_audio(
     return _wav_from_pcm(bytes(audio), sample_rate=sample_rate, sample_width=2, channels=1), "audio/wav", "wav"
 
 
+async def _openai_realtime_tts_audio(integration, api_key, model, voice, speed, text):
+    """Use Pipecat's session and synthesis payloads for a single HA WAV response."""
+    from pipecat.services.openai.tts import OpenAIRealtimeTTSService
+
+    url = _openai_realtime_url(integration)
+    url += ("&" if "?" in url else "?") + urlencode({"model": model})
+    audio = bytearray()
+    async with asyncio.timeout(60), _websocket_connect(
+        url, {"Authorization": f"Bearer {api_key}"}
+    ) as socket:
+        class OneShotTTS(OpenAIRealtimeTTSService):
+            async def _ws_send(self, message):
+                await socket.send(json.dumps(message))
+
+        service = OneShotTTS(
+            api_key=api_key,
+            settings=OneShotTTS.Settings(model=model, voice=voice or "marin", speed=speed),
+        )
+        try:
+            await service._send_session_update()
+            await service._send_response_create(text, "assist")
+            async for raw in socket:
+                event = json.loads(raw)
+                kind = event.get("type")
+                if kind == "response.output_audio.delta":
+                    audio.extend(base64.b64decode(event["delta"], validate=True))
+                elif kind == "error":
+                    raise RuntimeError((event.get("error") or {}).get("message") or "Realtime TTS failed")
+                elif kind == "response.done":
+                    if (event.get("response") or {}).get("status") != "completed" or not audio:
+                        raise RuntimeError("Realtime TTS did not complete with audio")
+                    return _wav_from_pcm(bytes(audio), sample_rate=24000, sample_width=2, channels=1), "audio/wav", "wav"
+            raise RuntimeError("Realtime TTS disconnected before completion")
+        finally:
+            await service.cleanup()
+
+
 async def _synthesize_tts_audio(
     *,
     config: RuntimeConfig,
@@ -2339,6 +2385,12 @@ async def _synthesize_tts_audio(
     )
 
     if integration.kind in {"openai", "openai_cloud"}:
+        if model.startswith("gpt-realtime") and "whisper" not in model:
+            api_key = _openai_api_key_or_400(integration, "TTS", config.openai_api_key)
+            return await _provider_call(
+                f"{integration.name} Realtime TTS",
+                lambda: _openai_realtime_tts_audio(integration, api_key, model, voice, speed, text),
+            )
         from openai import AsyncOpenAI
 
         client = AsyncOpenAI(
@@ -3865,6 +3917,8 @@ async def _deepgram_transcribe_stream(
     }
     if language:
         params["language"] = language
+    if integration.deepgram_redact_usage:
+        params["redact_usage"] = "true"
     url = f"wss://api.deepgram.com/v1/listen?{urlencode(params)}"
 
     async with _websocket_connect(url, {"Authorization": f"Token {api_key}"}) as provider_ws:
@@ -3987,6 +4041,8 @@ async def _soniox_transcribe_stream(
         "sample_rate": sample_rate,
         "language_hints": [language] if language else None,
     }
+    if integration.soniox_diarization:
+        config["enable_speaker_diarization"] = True
     url = integration.endpoint or "wss://stt-rt.soniox.com/transcribe-websocket"
     logger.info(
         "HA Assist Soniox STT streaming started integration={} model={} language={} sample_rate={}",
@@ -5015,7 +5071,14 @@ def _build_stt_service(
         return SonioxSTTService(
             api_key=_integration_api_key(integration, "STT"),
             vad_force_turn_endpoint=not provider_turns,
-            settings=SonioxSTTService.Settings(model=model or None, language=_pipecat_language(language)),
+            settings=SonioxSTTService.Settings(
+                model=model or None,
+                language=_pipecat_language(language),
+                enable_agent_text_input=integration.soniox_agent_text or integration.soniox_echo_cancellation,
+                enable_echo_cancellation=integration.soniox_echo_cancellation,
+                enable_reconnect=integration.soniox_reconnect,
+                enable_speaker_diarization=integration.soniox_diarization,
+            ),
         )
     if integration.kind == "deepgram":
         if (model or integration.default_model).startswith("flux-"):
@@ -5034,6 +5097,7 @@ def _build_stt_service(
             api_key=_integration_api_key(integration, "STT"),
             settings=DeepgramSTTService.Settings(
                 model=model or integration.default_model or DEFAULT_DEEPGRAM_MODEL,
+                redact_usage=integration.deepgram_redact_usage or None,
                 language=_pipecat_language(language),
             ),
         )
@@ -5287,6 +5351,7 @@ def _build_tts_service(config: RuntimeConfig, flow: FlowConfig):
             settings=CartesiaTTSService.Settings(
                 model=model or DEFAULT_CARTESIA_MODEL,
                 voice=voice or DEFAULT_CARTESIA_VOICE,
+                **_cartesia_options(integration),
             ),
         )
     if integration.kind == "gradium":
@@ -5342,6 +5407,16 @@ def _build_tts_service(config: RuntimeConfig, flow: FlowConfig):
             ),
         )
     if integration.kind in {"openai", "openai_cloud"}:
+        if model.startswith("gpt-realtime") and "whisper" not in model:
+            from pipecat.services.openai.tts import OpenAIRealtimeTTSService
+
+            return OpenAIRealtimeTTSService(
+                api_key=_openai_api_key(integration, "TTS", config.openai_api_key),
+                base_url=_openai_realtime_url(integration),
+                settings=OpenAIRealtimeTTSService.Settings(
+                    model=model, voice=voice or "marin", speed=speed,
+                ),
+            )
         from pipecat.services.openai.tts import OpenAITTSService
 
         return OpenAITTSService(

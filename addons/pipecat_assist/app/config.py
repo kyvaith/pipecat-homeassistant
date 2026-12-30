@@ -201,6 +201,14 @@ class IntegrationConfig(BaseModel):
     transcription_languages: str = ""
     noise_reduction_strength: float | None = Field(default=None, ge=0, le=1)
     safety_identifier: str = ""
+    soniox_echo_cancellation: bool = False
+    soniox_agent_text: bool = False
+    soniox_reconnect: bool = False
+    soniox_diarization: bool = False
+    deepgram_redact_usage: bool = False
+    cartesia_accent: str = ""
+    cartesia_normalization: str = ""
+    cartesia_pronunciation_dict_id: str = ""
     default_tts_model: str = ""
     default_voice: str = ""
     organization: str = ""

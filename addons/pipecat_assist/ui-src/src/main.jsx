@@ -62,6 +62,14 @@ const UI_TRANSLATIONS = {
     "Delegation": "Delegowanie",
     "Backend integration": "Integracja zaplecza",
     "Backend model": "Model zaplecza",
+    "Send assistant text to Soniox": "Przesyłaj tekst odpowiedzi do Soniox",
+    "Echo cancellation (shares assistant text)": "Usuwanie echa (przekazuje tekst odpowiedzi)",
+    "Reconnect to the Soniox session": "Wznawiaj sesję Soniox",
+    "Enable speaker diarization": "Rozróżniaj mówców",
+    "Redact Nova usage data": "Ukryj frazy w statystykach Nova",
+    "Voice accent": "Akcent głosu",
+    "Number and date normalization": "Normalizacja liczb i dat",
+    "Pronunciation dictionary ID": "Identyfikator słownika wymowy",
     "Transcribe my speech": "Transkrybuj moje wypowiedzi",
     "Transcription model (blank uses pipeline)": "Model transkrypcji (puste pole używa ustawień potoku)",
     "Whisper delay": "Opóźnienie Whisper",
@@ -4542,6 +4550,18 @@ function IntegrationSettings({
         ) : (
           <TextSetting integration={integration} field="default_model" label="STT model" updateIntegration={updateIntegration} />
         )}
+        {integration.kind === "soniox" && [
+          ["soniox_agent_text", "Send assistant text to Soniox"],
+          ["soniox_echo_cancellation", "Echo cancellation (shares assistant text)"],
+          ["soniox_reconnect", "Reconnect to the Soniox session"],
+          ["soniox_diarization", "Enable speaker diarization"],
+        ].map(([field, label]) => (
+          <Toggle key={field} label={t(label)} checked={integration[field]}
+            onChange={(checked) => updateIntegration(integration.id, (item) => ({ ...item, [field]: checked }))} />
+        ))}
+        {integration.kind === "deepgram" && !integration.default_model?.startsWith("flux-") &&
+          <Toggle label={t("Redact Nova usage data")} checked={integration.deepgram_redact_usage}
+            onChange={(checked) => updateIntegration(integration.id, (item) => ({ ...item, deepgram_redact_usage: checked }))} />}
         {["soniox", "gradium"].includes(integration.kind) && (
           <TextSetting integration={integration} field="default_voice" label="TTS voice" updateIntegration={updateIntegration} />
         )}
@@ -4555,6 +4575,11 @@ function IntegrationSettings({
         <SecretSetting integration={integration} field="api_key" label="API key" updateIntegration={updateIntegration} />
         <TextSetting integration={integration} field="default_model" label="TTS model" updateIntegration={updateIntegration} />
         <TextSetting integration={integration} field="default_voice" label="Voice" updateIntegration={updateIntegration} />
+        {integration.kind === "cartesia" && <>
+          <TextSetting integration={integration} field="cartesia_accent" label={t("Voice accent")} updateIntegration={updateIntegration} />
+          <TextSetting integration={integration} field="cartesia_normalization" label={t("Number and date normalization")} updateIntegration={updateIntegration} />
+          <TextSetting integration={integration} field="cartesia_pronunciation_dict_id" label={t("Pronunciation dictionary ID")} updateIntegration={updateIntegration} />
+        </>}
       </SettingsSection>
     );
   }
