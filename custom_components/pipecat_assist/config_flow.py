@@ -21,6 +21,7 @@ from .const import CONF_TOKEN, CONF_URL, DEFAULT_URL, DOMAIN
 from .supervisor import (
     APP_ACTIVE_STATES,
     APP_REPOSITORY,
+    NativeSupervisorApps,
     SupervisorApps,
     SupervisorError,
 )
@@ -79,6 +80,17 @@ def _addon_url_candidates(addon: dict[str, Any]) -> list[str]:
 
 
 def _supervisor(hass: HomeAssistant) -> SupervisorApps | None:
+    if not (os.getenv("SUPERVISOR_SOCKET") or os.getenv("SUPERVISOR_TOKEN")):
+        return None
+    try:
+        from homeassistant.components.hassio import get_supervisor_client
+    except ImportError:
+        # Legacy Core without a native client. Never retry a failed socket
+        # operation with the Core token over TCP.
+        if os.getenv("SUPERVISOR_SOCKET"):
+            return None
+    else:
+        return NativeSupervisorApps(get_supervisor_client(hass))
     if token := os.getenv("SUPERVISOR_TOKEN"):
         return SupervisorApps(async_get_clientsession(hass), SUPERVISOR_URL, token)
     return None

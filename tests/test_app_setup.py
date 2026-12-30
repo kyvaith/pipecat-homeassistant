@@ -236,6 +236,37 @@ class AppSetupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.flow.async_step_user())["step_id"], "manual")
         self.assertEqual(self.posts, [])
 
+    async def test_native_client_uses_socket_without_reading_a_token(self):
+        client = SimpleNamespace(
+            addons=SimpleNamespace(
+                list=AsyncMock(return_value=[SimpleNamespace(to_dict=lambda: {
+                    "slug": APP_SLUG, "state": "started"
+                })]),
+                addon_info=AsyncMock(return_value=SimpleNamespace(to_dict=lambda: {
+                    "hostname": "pipecat", "options": {"runner_port": 7890}
+                })),
+                start_addon=AsyncMock(),
+            )
+        )
+        getter = Mock(return_value=client)
+        with patch.dict(os.environ, SUPERVISOR_TOKEN="", SUPERVISOR_SOCKET="/test.sock"), patch.dict(
+            sys.modules, {
+                "homeassistant.components.hassio": SimpleNamespace(get_supervisor_client=getter),
+                "aiohasupervisor.exceptions": SimpleNamespace(SupervisorError=RuntimeError),
+                "aiohasupervisor.models.addons": SimpleNamespace(StoreAddRepository=SimpleNamespace),
+            }
+        ):
+            supervisor = flow_module._supervisor(self.hass)
+            self.assertEqual((await supervisor.installed_app())["slug"], APP_SLUG)
+            self.assertEqual((await supervisor.app_info(APP_SLUG))["hostname"], "pipecat")
+            await supervisor.start_app(APP_SLUG)
+            client.addons.start_addon.assert_awaited_once_with(APP_SLUG)
+            client.addons.list.side_effect = RuntimeError("denied")
+            with self.assertRaises(flow_module.SupervisorError):
+                await supervisor.installed_app()
+        getter.assert_called_once_with(self.hass)
+        self.assertEqual(self.posts, [])
+
     async def test_manual_server_without_supervisor(self):
         with patch.dict(os.environ, {"SUPERVISOR_TOKEN": ""}):
             self.assertEqual((await self.flow.async_step_user())["step_id"], "manual")

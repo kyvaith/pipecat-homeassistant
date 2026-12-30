@@ -127,6 +127,44 @@ class SupervisorApps:
         return payload
 
 
+class NativeSupervisorApps(SupervisorApps):
+    """Use Core's own Supervisor connection, including Unix socket transport."""
+
+    def __init__(self, client: Any) -> None:
+        self._client = client
+
+    async def _request(
+        self, method: str, path: str, *, body: dict[str, Any] | None = None,
+        timeout: float = 10,
+    ) -> Any:
+        from aiohasupervisor.exceptions import SupervisorError as ClientError
+        from aiohasupervisor.models.addons import StoreAddRepository
+
+        client = self._client
+        try:
+            match method, path.strip("/").split("/"):
+                case "GET", ["addons"]:
+                    return {"addons": [item.to_dict() for item in await client.addons.list()]}
+                case "GET", ["addons", slug, "info"]:
+                    return (await client.addons.addon_info(slug)).to_dict()
+                case "POST", ["addons", slug, "start"]:
+                    return await client.addons.start_addon(slug)
+                case "GET", ["store"]:
+                    return (await client.store.info()).to_dict()
+                case "POST", ["store", "repositories"]:
+                    return await client.store.add_repository(
+                        StoreAddRepository(repository=APP_REPOSITORY)
+                    )
+                case "GET", ["store", "addons", slug, "availability"]:
+                    return await client.store.addon_availability(slug)
+                case "POST", ["store", "addons", slug, "install"]:
+                    return await client.store.install_addon(slug)
+                case _:
+                    raise SupervisorError("Unsupported Supervisor operation")
+        except (ClientError, TimeoutError, aiohttp.ClientError, ValueError) as err:
+            raise SupervisorError(f"{method} {path}: {type(err).__name__}") from err
+
+
 def _is_pipecat_slug(slug: Any) -> bool:
     return (
         isinstance(slug, str)
