@@ -998,11 +998,17 @@ def _static_models_for(integration: IntegrationConfig, capability: str) -> list[
     ]
 
 
+def _uses_realtime_tts(model: str) -> bool:
+    return model.startswith("gpt-realtime") and not any(
+        name in model for name in ("whisper", "transcribe", "translate")
+    )
+
+
 def _filter_openai_model(model_id: str, capability: str) -> bool:
     if capability == "realtime":
         return "realtime" in model_id
     if capability == "tts":
-        return "tts" in model_id
+        return "tts" in model_id or _uses_realtime_tts(model_id)
     if capability == "stt":
         return "transcribe" in model_id or "whisper" in model_id
     return model_id.startswith(("gpt-", "o"))
@@ -2385,7 +2391,7 @@ async def _synthesize_tts_audio(
     )
 
     if integration.kind in {"openai", "openai_cloud"}:
-        if model.startswith("gpt-realtime") and "whisper" not in model:
+        if _uses_realtime_tts(model):
             api_key = _openai_api_key_or_400(integration, "TTS", config.openai_api_key)
             return await _provider_call(
                 f"{integration.name} Realtime TTS",
@@ -5407,7 +5413,7 @@ def _build_tts_service(config: RuntimeConfig, flow: FlowConfig):
             ),
         )
     if integration.kind in {"openai", "openai_cloud"}:
-        if model.startswith("gpt-realtime") and "whisper" not in model:
+        if _uses_realtime_tts(model):
             from pipecat.services.openai.tts import OpenAIRealtimeTTSService
 
             return OpenAIRealtimeTTSService(

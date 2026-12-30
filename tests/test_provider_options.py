@@ -26,6 +26,12 @@ class RealtimeSettingsTests(unittest.TestCase):
         self.provider.realtime_transcription_enabled = False
         self.assertNotIn("transcription", self.payload())
 
+    def test_tts_picker_omits_transcription_and_translation_models(self):
+        for model in ("gpt-realtime-2.1-mini", "gpt-4o-mini-tts"):
+            self.assertTrue(main._filter_openai_model(model, "tts"))
+        for model in ("gpt-realtime-whisper", "gpt-realtime-translate", "gpt-transcribe"):
+            self.assertFalse(main._filter_openai_model(model, "tts"))
+
     def test_model_specific_controls(self):
         self.provider.realtime_transcription_delay = "low"
         self.provider.transcription_languages = "pl, en"
