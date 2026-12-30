@@ -28,7 +28,7 @@ from loguru import logger
 from starlette.staticfiles import StaticFiles
 
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
-from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
+from pipecat.adapters.llm.schemas.tools_schema import AdapterType, ToolsSchema
 from pipecat.frames.frames import ErrorFrame, LLMRunFrame, URLImageRawFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
@@ -3246,6 +3246,8 @@ def _gemini_live_ha_setup(
         setup["generationConfig"]["maxOutputTokens"] = flow.max_output_tokens
     if tools_schema and tools_schema.standard_tools:
         setup["tools"] = [_gemini_live_tool_declarations(tools_schema)]
+    if flow.native_gemini_search():
+        setup.setdefault("tools", []).append({"googleSearch": {}})
     return setup
 
 
@@ -4465,7 +4467,7 @@ def _effective_instructions(flow: FlowConfig) -> str:
 def _web_search_tool_schema(config: RuntimeConfig, flow: FlowConfig) -> FunctionSchema | None:
     """Return the optional web search tool schema for a flow."""
 
-    if not _web_search_enabled(flow):
+    if flow.native_gemini_search() or not _web_search_enabled(flow):
         return None
     integration = config.integration("web-search")
     if not integration or not integration.enabled:
@@ -4507,6 +4509,8 @@ def _web_search_tool_schema(config: RuntimeConfig, flow: FlowConfig) -> Function
 def _merge_tools_schema(
     base_schema,
     extra_tools: list[FunctionSchema] | None = None,
+    *,
+    google_search: bool = False,
 ) -> ToolsSchema | None:
     """Return one ToolsSchema with MCP and local assistant tools."""
 
@@ -4514,7 +4518,8 @@ def _merge_tools_schema(
     if base_schema and getattr(base_schema, "standard_tools", None):
         tools.extend(base_schema.standard_tools)
     tools.extend(extra_tools or [])
-    return ToolsSchema(standard_tools=tools) if tools else None
+    custom = {AdapterType.GEMINI: [{"google_search": {}}]} if google_search else None
+    return ToolsSchema(standard_tools=tools, custom_tools=custom) if tools or custom else None
 
 
 def _register_local_tool_handlers(llm, tools: list[FunctionSchema]) -> None:
@@ -4634,6 +4639,9 @@ def _runtime_flow_errors(config: RuntimeConfig, flow: FlowConfig) -> list[str]:
     model_integration = config.model_integration(flow)
     provider_kind = model_integration.kind if model_integration else flow.provider_id
     runtime_mode = _runtime_mode(flow, provider_kind)
+
+    if flow.native_gemini_search() and (provider_kind != "gemini" or runtime_mode != "s2s"):
+        errors.append("Native Google Search requires Gemini Live. Change the Web Search step or disable it.")
 
     if runtime_mode == "s2s":
         if provider_kind not in S2S_PROVIDER_KINDS:
@@ -5645,7 +5653,11 @@ async def _run_bot_session(
             raise RuntimeError(f"MCP tools are enabled but unavailable: {err}") from err
 
     local_tool_schemas = [schema for schema in [_web_search_tool_schema(config, flow)] if schema]
-    tools_schema = _merge_tools_schema(mcp_tools_schema, local_tool_schemas)
+    tools_schema = _merge_tools_schema(
+        mcp_tools_schema,
+        local_tool_schemas,
+        google_search=runtime_mode == "s2s" and provider_kind == "gemini" and flow.native_gemini_search(),
+    )
     flow = _flow_with_mcp_context(flow, bridge)
     context_for_memory = None
     audio_debug = None

@@ -36,6 +36,7 @@ from app.main import (
     _gemini_generate_content,
     _gemini_live_ha_setup,
     _gemini_live_service,
+    _merge_tools_schema,
     _model_name,
     _openai_live_service,
     _openai_realtime_service,
@@ -44,6 +45,7 @@ from app.main import (
     _runtime_flow_errors,
     _static_models_for,
     _step_model_for,
+    _web_search_tool_schema,
     run_bot,
 )
 from app.mcp_bridge import (
@@ -100,6 +102,52 @@ def composed(kind="openai_cloud", role="llm", **fields):
 
 
 class ServiceConstructionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_search_coexists_with_mcp_in_both_gemini_live_transports(self):
+        from app.text_agent import _web_search_tool
+        from google.genai.types import LiveConnectConfig
+
+        flow = FlowConfig()
+        config = RuntimeConfig(flows=[flow])
+        integration = config.model_integration(flow)
+        step = next(s for s in flow.steps if s.kind == "web_search")
+        step.settings["gemini_native"] = True
+        self.assertNotIn("tools", _gemini_live_ha_setup(config, flow, integration, None))
+        step.enabled = True
+        self.assertTrue(flow.native_gemini_search())
+        self.assertEqual(_runtime_flow_errors(config, flow), [])
+        self.assertIsNone(_web_search_tool_schema(config, flow))
+        self.assertIsNone(_web_search_tool(config, flow))
+        mcp = ToolsSchema(standard_tools=[FunctionSchema(
+            name="GetState", description="Read a device state", properties={}, required=[],
+        )])
+        service = _gemini_live_service(api_key="test", model=flow.model, flow=flow, integration=integration)
+        self.addAsyncCleanup(service.cleanup)
+        for base in (None, mcp):
+            with self.subTest(mcp=bool(base)):
+                setup = _gemini_live_ha_setup(config, flow, integration, base)
+                self.assertEqual(setup["tools"][-1], {"googleSearch": {}})
+                schema = _merge_tools_schema(base, google_search=flow.native_gemini_search())
+                params = await service.get_llm_adapter().get_llm_invocation_params(LLMContext(tools=schema))
+                tools = params["tools"]
+                self.assertEqual(tools[-1], {"google_search": {}})
+                self.assertEqual(len(tools), 2 if base else 1)
+                self.assertIsNotNone(LiveConnectConfig(tools=tools).tools[-1].google_search)
+                if base:
+                    self.assertEqual(setup["tools"][0]["functionDeclarations"][0]["name"], "GetState")
+                    self.assertEqual(tools[0]["function_declarations"][0]["name"], "GetState")
+        self.assertIsNone(_merge_tools_schema(None))
+
+    def test_native_search_cannot_silently_change_provider(self):
+        flow = FlowConfig()
+        step = next(s for s in flow.steps if s.kind == "web_search")
+        step.enabled = True
+        step.settings["gemini_native"] = True
+        flow.model_step().integration_id = "openai"
+        config = RuntimeConfig(flows=[flow])
+        self.assertIn("requires Gemini Live", " ".join(_runtime_flow_errors(config, flow)))
+        step.enabled = False
+        self.assertFalse(flow.native_gemini_search())
+
     async def test_gemini_integration_controls_web_and_ha_live_model_and_voice(self):
         flow = FlowConfig()
         integration = IntegrationConfig(

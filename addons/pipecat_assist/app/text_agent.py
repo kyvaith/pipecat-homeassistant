@@ -112,12 +112,12 @@ def _web_search_step(flow):
 
 
 def _web_search_enabled(flow) -> bool:
-    return bool(flow.web_search_enabled or _web_search_step(flow))
+    return not flow.native_gemini_search() and bool(flow.web_search_enabled or _web_search_step(flow))
 
 
 def _web_search_announces(flow) -> bool:
     step = _web_search_step(flow)
-    return bool(step and (step.settings or {}).get("announce", True))
+    return bool(step and not flow.native_gemini_search() and (step.settings or {}).get("announce", True))
 
 
 def _effective_instructions(flow) -> str:

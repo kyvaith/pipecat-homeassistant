@@ -106,6 +106,9 @@ const UI_TRANSLATIONS = {
     "No greeting": "Bez powitania",
     "Greeting": "Powitanie",
     "Announce web search": "Zapowiadaj web search",
+    "Use Google Search directly in Gemini Live": "Wyszukuj w Google bezpośrednio przez Gemini Live",
+    "Native Google Search requires Gemini Live. Change the Web Search step or disable it.": "Wbudowana wyszukiwarka Google wymaga Gemini Live. Zmień ustawienia kroku Web Search lub go wyłącz.",
+    "Gemini searches during the voice session using its own API key. The separate Web Search provider stays unused.": "Gemini wyszukuje podczas rozmowy głosowej, korzystając z własnego klucza API. Osobny dostawca Web Search pozostaje nieaktywny.",
     "Enabled": "Włączone",
     "Name": "Nazwa",
     "Cloud LLM provider": "Provider Cloud LLM",
@@ -2674,7 +2677,11 @@ function validatePipeline(config, flow) {
   if (derivedMode === "composed" && (!hasStt || !hasTts)) {
     errors.push("Composed pipelines need both STT and TTS steps.");
   }
-  if (flow.web_search_enabled) {
+  const nativeSearch = enabledSteps.some(step => step.kind === "web_search" && step.settings?.gemini_native === true);
+  if (nativeSearch && (derivedMode !== "realtime" || flowModelIntegration(config, flow)?.kind !== "gemini")) {
+    errors.push(t("Native Google Search requires Gemini Live. Change the Web Search step or disable it."));
+  }
+  if (flow.web_search_enabled && !nativeSearch) {
     const searchIntegration = config.integrations.find((item) => item.id === "web-search" || item.kind === "web_search");
     if (!searchIntegration || !searchIntegration.enabled) {
       errors.push("Web Search integration is disabled.");
@@ -2694,6 +2701,7 @@ function validatePipeline(config, flow) {
 
   for (const step of enabledSteps) {
     if (!["stt", "llm", "web_search", "tts", "tools", "output"].includes(step.kind)) continue;
+    if (step.kind === "web_search" && nativeSearch) continue;
     if (step.kind === "tools") {
       const hasMcp = config.integrations.some(
         (item) => ["home_assistant_mcp", "ha_mcp", "mcp_server"].includes(item.kind) && item.enabled,
@@ -3164,6 +3172,18 @@ function PipelineView({
         {selectedStep?.kind === "web_search" && (
           <>
             <div className="form-grid">
+              {((derivedMode === "realtime" && modelIntegration?.kind === "gemini") || selectedStep.settings?.gemini_native) && (
+                <Toggle
+                  checked={selectedStep.settings?.gemini_native === true}
+                  onChange={(value) => updateStep(selectedStep.id, (step) => ({
+                    ...step, settings: { ...step.settings, gemini_native: value },
+                  }))}
+                  label={t("Use Google Search directly in Gemini Live")}
+                />
+              )}
+              {selectedStep.settings?.gemini_native && (
+                <div className="empty-state wide">{t("Gemini searches during the voice session using its own API key. The separate Web Search provider stays unused.")}</div>
+              )}
               <Toggle
                 checked={selectedStep.settings?.announce !== false}
                 onChange={(value) =>

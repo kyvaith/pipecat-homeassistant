@@ -589,6 +589,13 @@ class FlowConfig(BaseModel):
 
         return next((step for step in self.steps if step.kind == "llm" and step.enabled), None)
 
+    def native_gemini_search(self) -> bool:
+        """Enable Google Search only through an explicit, active Web Search step."""
+        return any(
+            step.enabled and step.kind == "web_search" and step.settings.get("gemini_native") is True
+            for step in self.steps
+        )
+
 
 class RuntimeConfig(BaseModel):
     """Persisted runtime configuration edited by the web UI."""
