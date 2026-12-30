@@ -51,6 +51,7 @@ class LazyOpenAILiveTests(unittest.IsolatedAsyncioTestCase):
         async with serve(provider, "127.0.0.1", 0) as server:
             url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}/v1/live/sessions"
             config, flow, integration = gpt_config(url)
+            integration.default_voice = "voice_example"
             with patch("app.openai_live_lazy.IDLE_CLOSE_SECS", 1.0):
                 llm, _ = main._openai_live_service(
                     config, flow, integration, None,
@@ -76,6 +77,9 @@ class LazyOpenAILiveTests(unittest.IsolatedAsyncioTestCase):
                 await worker.queue_frame(frame)
                 await wait_for(lambda: len(connections) == 2 and appends(connections[1]))
                 self.assertEqual(connections[1][0]["type"], "session.start")
+                for connection in connections:
+                    self.assertEqual(connection[0]["session"]["audio"]["output"]["voice"],
+                                     {"id": "voice_example"})
 
                 await worker.queue_frame(EndFrame())
                 await asyncio.wait_for(run, 5)

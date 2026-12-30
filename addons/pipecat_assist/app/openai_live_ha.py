@@ -64,6 +64,20 @@ def strict_nullable(schema):
 class HAOpenAILiveLLMService(OpenAILiveLLMService):
     """Observe Live turn progress without replacing Pipecat's delegation handling."""
 
+    async def _ws_send(self, message):
+        # The SDK models voice as a string. Custom voices are a reference
+        # on the wire, while built-in voice names must stay strings.
+        if message.get("type") == "session.start":
+            session = message["session"]
+            audio = session.get("audio") or {}
+            output = audio.get("output") or {}
+            voice = output.get("voice")
+            if isinstance(voice, str) and voice.startswith("voice_"):
+                output = {**output, "voice": {"id": voice}}
+                session = {**session, "audio": {**audio, "output": output}}
+                message = {**message, "session": session}
+        await super()._ws_send(message)
+
     @property
     def omit_optional_nulls(self):
         return isinstance(self._delegation, OpenAILiveLLMService.ResponsesDelegation)
@@ -89,11 +103,11 @@ class HAOpenAILiveLLMService(OpenAILiveLLMService):
         if isinstance(event, events.TranscriptDeltaEvent) and event.delta:
             self.assist_activity_at = asyncio.get_running_loop().time()
             if event.role == "user":
-                self.assist_transcript += event.delta
+                self.assist_transcript = (self.assist_transcript + event.delta)[-65536:]
                 if self.assist_on_transcript:
                     await self.assist_on_transcript(self.assist_transcript.strip())
             else:
-                self.assist_speech += event.delta
+                self.assist_speech = (self.assist_speech + event.delta)[-65536:]
         elif isinstance(event, events.SessionDelegationCreatedEvent):
             self.assist_activity_at = asyncio.get_running_loop().time()
             if event.delegation.target == "responses":
