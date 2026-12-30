@@ -211,7 +211,11 @@ app.mount("/assets", StaticFiles(directory=UI_DIR), name="assets")
 def _configure_logging() -> None:
     config = STORE.load()
     logger.remove()
-    logger.add(lambda message: print(message, end=""), level=config.log_level)
+    logger.add(
+        lambda message: print(message, end=""),
+        level=config.log_level,
+        filter=lambda record: "session_resumption_handle:" not in record["message"],
+    )
 
 
 def _extract_token(request: Request) -> str:
@@ -4788,6 +4792,32 @@ def _composed_user_params(flow: FlowConfig, stt=None) -> LLMUserAggregatorParams
     )
 
 
+def _is_expired_session_resumption_error(error: Exception) -> bool:
+    """Return whether an exception identifies Gemini's expired Live session."""
+    pending: list[BaseException] = [error]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        message = " ".join(
+            str(value)
+            for value in (str(current), getattr(current, "message", None))
+            if value
+        ).lower()
+        code = getattr(current, "code", None)
+        if "session expired" in message and (
+            "bidigeneratecontent" in message or code == 1008
+        ):
+            return True
+        pending.extend(
+            cause for cause in (current.__cause__, current.__context__)
+            if cause is not None
+        )
+    return False
+
+
 def _gemini_live_service(
     *,
     api_key: str,
@@ -4832,8 +4862,37 @@ def _gemini_live_service(
             )
             await super()._handle_user_stopped_speaking(frame)
 
+        def _handle_msg_resumption_update(self, message):
+            if message.session_resumption_update.resumable is False:
+                self._session_resumption_handle = None
+            else:
+                super()._handle_msg_resumption_update(message)
+
+        async def _handle_connection_lost(self, error: Exception):
+            # Keep the task cancellable during backoff, but never let
+            # _disconnect cancel its own task or a new connection.
+            if _is_expired_session_resumption_error(error):
+                self._session_resumption_handle = None
+            self._ready_for_realtime_input = False
+            try:
+                await super()._handle_connection_lost(error)
+            finally:
+                if self._connection_task is asyncio.current_task():
+                    self._connection_task = None
+
+        async def _reconnect(self):
+            if self._connection_task is asyncio.current_task():
+                await asyncio.sleep(min(2.0, 0.5 * self._consecutive_failures))
+                if self._disconnecting or self._connection_task is not asyncio.current_task():
+                    return
+                self._connection_task = None
+            await super()._reconnect()
+
         async def _handle_connection_error(self, error: Exception) -> bool:
-            connection_started = getattr(self, "_connection_start_time", None)
+            connection_started = self._connection_start_time
+            # A stable session may reset the counter once. Failed handshakes
+            # must never reuse the timestamp of the last successful session.
+            self._connection_start_time = None
             if (
                 connection_started
                 and time.time() - connection_started >= 30.0
