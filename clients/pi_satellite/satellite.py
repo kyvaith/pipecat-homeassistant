@@ -124,23 +124,43 @@ class Config:
                 "No websocket URL. Copy config.example.toml, fill in the URL "
                 "from the add-on's Runtime tab, or set PIPECAT_SATELLITE_URL."
             )
+        def flag(name: str, default: bool) -> bool:
+            value = values.get(name, default)
+            if not isinstance(value, bool):
+                raise SystemExit(f"{name} must be true or false without quotes.")
+            return value
+
+        def number(name: str, default: float) -> float:
+            value = values.get(name, default)
+            if type(value) not in (int, float) or not math.isfinite(value):
+                raise SystemExit(f"{name} must be a finite number.")
+            return float(value)
+
         config = cls(
             url=url,
             capture_device=str(values.get("capture_device", "default")),
             playback_device=str(values.get("playback_device", "default")),
-            capture_gain=float(values.get("capture_gain", 1.0)),
-            barge_in=bool(values.get("barge_in", True)),
-            max_conversation_secs=float(values.get("max_conversation_secs", 180.0)),
-            wake_chime=bool(values.get("wake_chime", True)),
+            capture_gain=number("capture_gain", 1.0),
+            barge_in=flag("barge_in", False),
+            max_conversation_secs=number("max_conversation_secs", 180.0),
+            wake_chime=flag("wake_chime", True),
             wake_word_model=str(values.get("wake_word_model", "")),
-            wake_word_gain=float(values.get("wake_word_gain", 1.0)),
-            wake_word_threshold=float(values.get("wake_word_threshold", 0.5)),
-            wake_word_cooldown_secs=float(values.get("wake_word_cooldown_secs", 2.0)),
-            wake_word_save_near_misses=bool(values.get("wake_word_save_near_misses", False)),
+            wake_word_gain=number("wake_word_gain", 1.0),
+            wake_word_threshold=number("wake_word_threshold", 0.5),
+            wake_word_cooldown_secs=number("wake_word_cooldown_secs", 2.0),
+            wake_word_save_near_misses=flag("wake_word_save_near_misses", False),
             log_level=str(values.get("log_level", "INFO")).upper(),
         )
-        if not math.isfinite(config.max_conversation_secs) or config.max_conversation_secs <= 0:
-            raise SystemExit("max_conversation_secs must be finite and positive.")
+        if config.max_conversation_secs <= 0:
+            raise SystemExit("max_conversation_secs must be positive.")
+        if not 0 < config.wake_word_threshold <= 1:
+            raise SystemExit("wake_word_threshold must be greater than zero and at most one.")
+        if config.wake_word_cooldown_secs < 0:
+            raise SystemExit("wake_word_cooldown_secs must be non-negative.")
+        if config.capture_gain <= 0 or config.wake_word_gain <= 0:
+            raise SystemExit("capture_gain and wake_word_gain must be positive.")
+        if config.log_level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+            raise SystemExit("Choose DEBUG, INFO, WARNING, ERROR or CRITICAL for log_level.")
         return config
 
 
@@ -874,11 +894,13 @@ def main() -> None:
     parser.add_argument(
         "--config",
         type=Path,
-        default=Path.home() / ".config" / "pipecat-satellite.toml",
         help="TOML file holding the websocket URL and the audio devices",
     )
     arguments = parser.parse_args()
-    path = arguments.config if arguments.config.is_file() else None
+    path = arguments.config
+    if path is None:
+        default = Path.home() / ".config" / "pipecat-satellite.toml"
+        path = default if default.exists() else None
     config = Config.load(path)
     logging.basicConfig(
         level=getattr(logging, config.log_level, logging.INFO),

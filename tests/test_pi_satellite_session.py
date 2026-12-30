@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -23,6 +24,42 @@ if CLIENT_ROOT.is_dir():
     sys.path.insert(0, str(CLIENT_ROOT))
 
 import satellite  # noqa: E402
+
+
+class SatelliteConfigTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "satellite.toml"
+        self.enterContext(patch.dict(satellite.os.environ, {"PIPECAT_SATELLITE_URL": "ws://host?token=sample"}))
+
+    def load(self, settings):
+        self.path.write_text(settings, encoding="utf-8")
+        return satellite.Config.load(self.path)
+
+    def test_debug_alone_does_not_enable_recording_or_barge_in(self):
+        config = self.load('log_level = "DEBUG"')
+        self.assertFalse(config.wake_word_save_near_misses)
+        self.assertFalse(config.barge_in)
+        self.assertTrue(self.load('wake_word_save_near_misses = true').wake_word_save_near_misses)
+        self.assertFalse(self.load('wake_word_save_near_misses = false').wake_word_save_near_misses)
+
+    def test_quoted_false_cannot_enable_capture(self):
+        for key in ("wake_word_save_near_misses", "barge_in", "wake_chime"):
+            with self.subTest(key=key), self.assertRaisesRegex(SystemExit, key):
+                self.load(f'{key} = "false"')
+
+    def test_reject_unsafe_wake_and_session_values(self):
+        for setting in ("wake_word_threshold = 0", "wake_word_threshold = 1.1",
+                        "wake_word_cooldown_secs = -1", "max_conversation_secs = inf",
+                        "capture_gain = nan", "wake_word_gain = true", 'log_level = "invalid"'):
+            with self.subTest(setting=setting), self.assertRaisesRegex(SystemExit, setting.split()[0]):
+                self.load(setting)
+
+    def test_missing_explicit_file_fails_even_with_environment_url(self):
+        with patch.object(sys, "argv", ["satellite.py", "--config", str(self.path)]):
+            with self.assertRaisesRegex(SystemExit, "Cannot read"):
+                satellite.main()
 
 
 class SatelliteTransportTests(unittest.IsolatedAsyncioTestCase):
