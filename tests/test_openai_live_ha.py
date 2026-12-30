@@ -159,6 +159,23 @@ class OpenAILiveAssistTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(socket.events[0]["type"], "error")
             self.assertIn("PCM", socket.events[0]["detail"])
 
+    async def test_aborted_session_releases_both_turn_timers(self):
+        config, flow, integration = gpt_config()
+        llm, _ = main._openai_live_service(config, flow, integration, None)
+        self.addAsyncCleanup(llm.cleanup)
+        for turn in (llm._user_turn, llm._assistant_turn):
+            turn.open, turn.text = True, "partial"
+            turn.timer = asyncio.create_task(asyncio.sleep(60))
+        timers = [llm._user_turn.timer, llm._assistant_turn.timer]
+        with patch.object(llm, "cancel_task", side_effect=lambda task: task.cancel()):
+            await llm._disconnect()
+        await asyncio.gather(*timers, return_exceptions=True)
+        self.assertTrue(all(task.cancelled() for task in timers))
+        for turn in (llm._user_turn, llm._assistant_turn):
+            self.assertIsNone(turn.timer)
+            self.assertFalse(turn.open)
+            self.assertEqual(turn.text, "")
+
     async def test_incomplete_gpt_turn_does_not_fall_back(self):
         async def provider(socket):
             await socket.recv()

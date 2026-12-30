@@ -70,6 +70,15 @@ class HAOpenAILiveLLMService(OpenAILiveLLMService):
         if self._websocket is not None:
             self._websocket.close_timeout = 1.5
         await super()._disconnect()
+        # A CancelFrame bypasses Pipecat's graceful stop. Reap both gap
+        # timers after the receive loop exits, without emitting late text.
+        for turn in (self._user_turn, self._assistant_turn):
+            async with turn.lock:
+                if turn.timer is not None:
+                    await self.cancel_task(turn.timer)
+                    turn.timer = None
+                turn.open = False
+                turn.text = ""
 
     async def _ws_send(self, message):
         # The SDK models voice as a string. Custom voices are a reference
