@@ -175,6 +175,29 @@ class VaPipecatProtocolTests(unittest.TestCase):
         self.assertEqual(decoded, "Jak b\u0119dzie dzi\u015b wieczorem?")
         self.assertTrue(final["final"])
 
+    def test_background_speech_cannot_keep_follow_ups_open_forever(self):
+        self.protocol.client_action('{"type":"wake"}')
+        self.protocol.max_follow_ups = 3
+        for _ in range(4):
+            self.protocol.on_rtvi_message(self.rtvi("user-started-speaking"))
+            self.protocol.on_rtvi_message(self.rtvi("bot-started-speaking"))
+        stopped = json.loads(self.protocol.on_rtvi_message(self.rtvi("user-started-speaking")))
+        self.assertEqual((stopped["type"], stopped["reason"]), ("interrupt", "stopped"))
+        self.assertIsNone(self.protocol.on_rtvi_message(self.rtvi("user-started-speaking")))
+        ended = json.loads(self.protocol.on_rtvi_message(self.rtvi("bot-stopped-speaking")))
+        self.assertTrue(ended["terminal"])
+        self.protocol.client_action('{"type":"wake"}')
+        self.assertEqual(self.protocol.follow_up_turns, 0)
+
+    def test_goodbye_cut_off_by_background_speech_still_ends(self):
+        protocol = VaPipecatProtocol(lambda *texts: "Tschüss" in " ".join(t or "" for t in texts))
+        protocol.client_action('{"type":"wake"}')
+        protocol.on_rtvi_message(self.rtvi("bot-started-speaking"))
+        protocol.on_rtvi_message(self.rtvi("bot-output", {"text": "Tschüss!"}))
+        stopped = json.loads(protocol.on_rtvi_message(self.rtvi("user-started-speaking")))
+        self.assertEqual(stopped["reason"], "stopped")
+        self.assertFalse(protocol.active)
+
     def test_terminal_reply_enters_thanks_instead_of_follow_up(self):
         protocol = VaPipecatProtocol(lambda *_texts: True)
         protocol.client_action('{"type":"wake"}')

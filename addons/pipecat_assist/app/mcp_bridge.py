@@ -191,6 +191,15 @@ def _sanitize_tools_schema(tools: ToolsSchema) -> ToolsSchema:
     )
 
 
+def _tool_arguments(params, llm, tool):
+    """Only Responses delegates encode absent optional arguments as null."""
+    arguments = dict(params.arguments or {})
+    if not getattr(llm, "omit_optional_nulls", False) or tool is None:
+        return arguments
+    required = tool.required or ()
+    return {k: v for k, v in arguments.items() if v is not None or k in required}
+
+
 def _new_history_item(name: str, arguments: dict[str, Any]) -> tuple[dict[str, Any], float]:
     return (
         {
@@ -422,8 +431,8 @@ class HomeAssistantMCPBridge:
         if not self.client:
             raise RuntimeError("MCP bridge is not started")
         for tool in tools.standard_tools:
-            async def handler(params, *, name=tool.name):
-                result = await self.call_tool(name, dict(params.arguments or {}))
+            async def handler(params, *, name=tool.name, schema=tool):
+                result = await self.call_tool(name, _tool_arguments(params, llm, schema))
                 await params.result_callback(result)
 
             llm.register_function(tool.name, handler)
@@ -570,9 +579,10 @@ class CombinedMCPBridge:
         if not self._tool_routes:
             await self.tools_schema()
 
+        schemas = {tool.name: tool for tool in tools.standard_tools}
         for public_name in self._tool_routes:
-            async def handler(params, *, name=public_name) -> None:
-                result = await self.call_tool(name, dict(params.arguments or {}))
+            async def handler(params, *, name=public_name, schema=schemas.get(public_name)) -> None:
+                result = await self.call_tool(name, _tool_arguments(params, llm, schema))
                 await params.result_callback(result)
 
             llm.register_function(public_name, handler)

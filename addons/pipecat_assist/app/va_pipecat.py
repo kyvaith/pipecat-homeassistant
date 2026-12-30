@@ -38,6 +38,7 @@ class VaPipecatFrameSerializer(FrameSerializer):
         self,
         should_end_conversation: Callable[..., bool],
         *,
+        max_follow_ups: int = 0,
         follow_up_ms: int = 30000,
         follow_up_open_delay_ms: int = 80,
         wake_open_delay_ms: int = 0,
@@ -53,6 +54,7 @@ class VaPipecatFrameSerializer(FrameSerializer):
             input_sample_rate=INPUT_SAMPLE_RATE,
             output_sample_rate=OUTPUT_SAMPLE_RATE,
             channels=CHANNELS,
+            max_follow_ups=max_follow_ups,
             follow_up_ms=follow_up_ms,
             follow_up_open_delay_ms=follow_up_open_delay_ms,
             wake_open_delay_ms=wake_open_delay_ms,
@@ -146,6 +148,7 @@ class VaPipecatFrameSerializer(FrameSerializer):
 def websocket_transport_params(
     should_end_conversation: Callable[..., bool],
     *,
+    max_follow_ups: int = 0,
     follow_up_ms: int = 30000,
     follow_up_open_delay_ms: int = 80,
     wake_open_delay_ms: int = 0,
@@ -166,6 +169,7 @@ def websocket_transport_params(
         audio_out_end_silence_secs=0,
         serializer=VaPipecatFrameSerializer(
             should_end_conversation,
+            max_follow_ups=max_follow_ups,
             follow_up_ms=follow_up_ms,
             follow_up_open_delay_ms=follow_up_open_delay_ms,
             wake_open_delay_ms=wake_open_delay_ms,
