@@ -84,6 +84,9 @@ how Cartesia reads names, dates and numbers.
   wake-word turns, live transcripts, deterministic UI phases, follow-up
   conversation, and full-duplex barge-in over an authenticated raw-PCM
   WebSocket.
+- **[Raspberry Pi voice satellite](clients/pi_satellite/README.md)** turns a
+  Linux device and a USB speakerphone into a room assistant. Start with the
+  keyboard or enable local wake word detection for hands-free use.
 - **Pipecat ESP32 clients**: the existing SmallWebRTC `/api/offer` endpoint
   remains available for standalone `pipecat-esp32` firmware.
 
@@ -199,6 +202,8 @@ lack x86-64-v2 support, select **Pipecat Assist Legacy amd64** instead.
   shipped as static assets inside the add-on image.
 - `components/va_pipecat` - the ESPHome external component and its device-side
   PCM transport.
+- `clients/pi_satellite` - standalone Raspberry Pi client, example configuration
+  and optional systemd user service.
 - `custom_components/pipecat_assist` - a Home Assistant integration that
   exposes Pipecat Assist as Conversation, STT, TTS, AI Task entities, and the
   realtime Lovelace card assets and authenticated audio relay.
