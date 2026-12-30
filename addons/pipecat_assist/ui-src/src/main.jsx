@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import "./styles.css";
 import { createId } from "./id.mjs";
+import { defaultInsertIndex, runtimeStepOrder } from "./step-order.mjs";
 
 const UI_TRANSLATIONS = {
   pl: {
@@ -675,7 +676,6 @@ const stepProviders = {
   web_search: ["web_search"],
   output: speechToSpeechProviders,
 };
-const runtimeStepOrder = ["transport", "memory", "vad", "stt", "llm", "web_search", "tools", "flow", "tts", "output"];
 
 function allowedProvidersForStep(kind, mode) {
   if (kind === "llm" && mode === "realtime") return speechToSpeechProviders;
@@ -2173,7 +2173,7 @@ function App() {
     setSelectedStepId(selectedFlow.steps.find((step) => step.id !== stepId)?.id || "");
   }
 
-  function insertStep(kind, index = selectedFlow.steps.length) {
+  function insertStep(kind, index) {
     if (kind === "flow" && deriveFlowMode(selectedFlow, config) === "realtime") {
       setMessage({ text: "Pipecat Flow can only be added to composed realtime pipelines.", tone: "error" });
       return;
@@ -2187,7 +2187,7 @@ function App() {
     updateSelectedFlow((flow) => {
       flow.pipeline_template = "custom";
       const nextSteps = [...flow.steps];
-      nextSteps.splice(index, 0, step);
+      nextSteps.splice(index ?? defaultInsertIndex(nextSteps, kind), 0, step);
       flow.steps = nextSteps;
       if (kind === "flow") {
         flow.conversation_flow = {
@@ -4981,20 +4981,12 @@ function hasReadyAssistantSetup(config) {
   return (config.flows || []).some((candidate) => voiceReadiness(config, candidate).ok);
 }
 
-async function offerErrorMessage(response) {
-  const body = await response.text();
-  let detail = body;
-  try {
-    const parsed = JSON.parse(body);
-    detail = parsed.detail || parsed.error || body;
-  } catch {
-    detail = body;
-  }
-
-  if (response.status === 401) {
+function offerErrorMessage(response) {
+  // Provider exceptions and reverse-proxy error pages can contain private URLs.
+  if ([401, 403].includes(response.status)) {
     return "SmallWebRTC offer token was rejected. Reload the panel and retry after saving configuration.";
   }
-  return detail || `SmallWebRTC offer failed with HTTP ${response.status}.`;
+  return `SmallWebRTC offer failed with HTTP ${response.status}. Check the pipeline settings and app logs.`;
 }
 
 function friendlyWebRtcError(err) {
@@ -6011,7 +6003,7 @@ function VoiceTest({ config, flow }) {
       });
 
       if (!response.ok) {
-        throw new Error(await offerErrorMessage(response));
+        throw new Error(offerErrorMessage(response));
       }
 
       const answer = await response.json();
@@ -6056,6 +6048,7 @@ function VoiceTest({ config, flow }) {
           ? "error"
           : "ready";
   const startDisabled = state === "idle" && !readiness.ok;
+  const voiceError = startDisabled ? readiness.detail : state === "error" ? detail : "";
 
   return (
     <div className="assistant-card-test" style={{ "--assistant-card-accent": ASSISTANT_CARD_ACCENT_HEX }}>
@@ -6086,7 +6079,9 @@ function VoiceTest({ config, flow }) {
       </div>
       <div className="assistant-card-transcript-layer" aria-live="polite">
         <div className="assistant-card-transcript-flow" ref={transcriptFlowRef}>
-          {messages.length ? (
+          {voiceError ? (
+            <div role="alert" className="assistant-card-transcript-placeholder error">{voiceError}</div>
+          ) : messages.length ? (
             messages.map((message) => (
               <div
                 key={message.id}

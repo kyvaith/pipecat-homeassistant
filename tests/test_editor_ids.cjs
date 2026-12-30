@@ -2,6 +2,17 @@ const assert = require("node:assert/strict");
 const { webcrypto } = require("node:crypto");
 const { test } = require("node:test");
 
+test("clicking palette steps out of order builds a valid pipeline", async () => {
+  const { runtimeStepOrder, defaultInsertIndex } = await import("../addons/pipecat_assist/ui-src/src/step-order.mjs");
+  const steps = [{ kind: "transport" }, { kind: "llm" }, { kind: "output" }];
+  for (const kind of ["tools", "tts", "vad", "web_search", "memory", "stt", "flow"]) {
+    steps.splice(defaultInsertIndex(steps, kind), 0, { kind });
+  }
+  assert.deepEqual(steps.map(step => step.kind), runtimeStepOrder);
+  assert.equal(defaultInsertIndex(steps, "unknown"), steps.length);
+  assert.equal(defaultInsertIndex([], "llm"), 0);
+});
+
 test("editor IDs work over HTTP without crypto.randomUUID", async () => {
   const { createId } = await import("../addons/pipecat_assist/ui-src/src/id.mjs");
   const insecureCrypto = { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) };
