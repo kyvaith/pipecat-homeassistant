@@ -514,11 +514,24 @@ async def run_text_conversation(
                 kwargs["tool_choice"] = "auto"
             response = await client.chat.completions.create(**kwargs)
             message = response.choices[0].message
-            messages.append(message.model_dump(exclude_none=True))
+            entry = message.model_dump(exclude_none=True)
+            speech = message.content or ""
+            if provider_kind in LOCAL_CHAT_KINDS and speech:
+                from app.local_chat import visible_reply
+
+                speech = visible_reply(speech)
+                entry["content"] = speech
+            messages.append(entry)
 
             tool_calls = message.tool_calls or []
             if not tool_calls:
-                speech = message.content or ""
+                if provider_kind in LOCAL_CHAT_KINDS and not speech.strip():
+                    return {
+                        "speech": "The local model returned no spoken answer.",
+                        "conversation_id": conversation_id,
+                        "continue_conversation": False,
+                        "error": "empty_local_reply",
+                    }
                 return {
                     "speech": speech.strip() or "Done.",
                     "conversation_id": conversation_id,

@@ -5253,7 +5253,7 @@ def _build_llm_service(
             ),
         )
     if integration.kind == "openai_compatible":
-        from pipecat.services.openai.llm import OpenAILLMService
+        from app.local_chat import LocalOpenAIService
 
         base_url, api_key = local_chat_endpoint(integration)
         settings_kwargs: dict[str, Any] = {
@@ -5262,19 +5262,19 @@ def _build_llm_service(
         }
         if flow.max_output_tokens:
             settings_kwargs["max_tokens"] = flow.max_output_tokens
-        return OpenAILLMService(
+        return LocalOpenAIService(
             api_key=api_key,
             base_url=base_url,
-            settings=OpenAILLMService.Settings(**settings_kwargs),
+            settings=LocalOpenAIService.Settings(**settings_kwargs),
         )
     if integration.kind == "ollama":
-        from pipecat.services.ollama.llm import OLLamaLLMService
+        from app.local_chat import LocalOllamaService
 
         base_url, api_key = local_chat_endpoint(integration)
-        return OLLamaLLMService(
+        return LocalOllamaService(
             base_url=base_url,
             api_key=api_key,
-            settings=OLLamaLLMService.Settings(
+            settings=LocalOllamaService.Settings(
                 model=model or integration.default_model or "llama3.2",
                 system_instruction=_effective_instructions(flow),
             ),
@@ -5468,6 +5468,16 @@ def _build_tts_service(config: RuntimeConfig, flow: FlowConfig):
         )
 
     raise RuntimeError(f"TTS provider {integration.kind} is not supported by composed runtime")
+
+
+def _composed_seed_messages(flow: FlowConfig, kind: str, *, satellite: bool) -> list[dict[str, str]]:
+    # Local services already supply a leading system message. Their adapters
+    # convert the greeting to a user role on the wire, leaving it out of memory.
+    local = kind in LOCAL_CHAT_KINDS
+    messages = [] if local else [{"role": "developer", "content": _effective_instructions(flow)}]
+    if flow.greeting.strip() and not (local and (satellite or _flow_enabled(flow))):
+        messages.append({"role": "developer", "content": flow.greeting})
+    return messages
 
 
 def _flow_enabled(flow: FlowConfig) -> bool:
@@ -5863,9 +5873,9 @@ async def _run_bot_session(
 
         initial_flow_node = None
         active_tools_schema = None if _flow_enabled(flow) else tools_schema
-        context_messages = [{"role": "developer", "content": _effective_instructions(flow)}]
-        if flow.greeting.strip():
-            context_messages.append({"role": "developer", "content": flow.greeting})
+        context_messages = _composed_seed_messages(
+            flow, llm_integration.kind if llm_integration else "", satellite=is_esphome_satellite,
+        )
         context_messages = SESSION_MEMORY.restore(
             client_id,
             context_messages,

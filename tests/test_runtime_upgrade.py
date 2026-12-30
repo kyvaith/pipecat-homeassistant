@@ -28,6 +28,7 @@ from app.main import (
     _build_llm_service,
     _build_stt_service,
     _build_tts_service,
+    _composed_seed_messages,
     _composed_user_params,
     _deepgram_flux_transcribe_stream,
     _flow_global_functions,
@@ -102,6 +103,59 @@ def composed(kind="openai_cloud", role="llm", **fields):
 
 
 class ServiceConstructionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_local_template_gets_one_system_instruction_and_no_developer_role(self):
+        for kind in ("openai_compatible", "ollama"):
+            config, flow, _ = composed(kind, base_url="http://local:8000/v1")
+            service = _build_llm_service(config, flow)
+            self.addAsyncCleanup(service.cleanup)
+            flow.greeting = "Say hello"
+            self.assertEqual(_composed_seed_messages(flow, kind, satellite=True), [])
+            context = LLMContext(_composed_seed_messages(flow, kind, satellite=False))
+            params = await service.get_llm_adapter().get_llm_invocation_params(
+                context, system_instruction=service.settings.system_instruction,
+                convert_developer_to_user=not service.supports_developer_role,
+            )
+            self.assertEqual([msg["role"] for msg in params["messages"]], ["system", "user"])
+            self.assertEqual(params["messages"][1]["content"], flow.greeting)
+            self.assertEqual(context.get_messages()[0]["role"], "developer")
+
+    async def test_local_reasoning_is_filtered_before_speech_and_transcripts(self):
+        async def chunks(parts):
+            for text in parts:
+                delta = SimpleNamespace(content=text, tool_calls=None)
+                yield SimpleNamespace(choices=[SimpleNamespace(delta=delta)], usage=None, model=None)
+
+        for kind in ("openai_compatible", "ollama"):
+            config, flow, _ = composed(kind, base_url="http://local:8000/v1")
+            service = _build_llm_service(config, flow)
+            self.addAsyncCleanup(service.cleanup)
+            service.push_frame = AsyncMock()
+            service.get_chat_completions = AsyncMock(side_effect=[
+                chunks(["  <thi", "nk>internal", "</th", "ink> ", "Lights", " off."]),
+                chunks(["<think>unfinished"]),
+                chunks(["Literal <think> tags."]),
+            ])
+            for _ in range(3):
+                await service._process_context(LLMContext())
+            text = [call.args[0].text for call in service.push_frame.await_args_list]
+            self.assertEqual(text, ["Lights", " off.", "Literal <think> tags."])
+
+    async def test_local_text_assist_uses_only_the_answer(self):
+        config, flow, _ = composed("ollama")
+        flow.mcp_enabled = False
+        for raw, expected in (
+            ("<think>notes</think> Done here.", "Done here."),
+            ("<think>unfinished", "The local model returned no spoken answer."),
+        ):
+            message = SimpleNamespace(content=raw, tool_calls=[], model_dump=lambda **kw: {})
+            client = AsyncMock()
+            client.chat.completions.create.return_value = SimpleNamespace(
+                choices=[SimpleNamespace(message=message)]
+            )
+            with patch("app.text_agent.AsyncOpenAI", return_value=client):
+                result = await run_text_conversation(config, text="Hi", flow_id=flow.id, language="en", conversation_id=None)
+            self.assertEqual(result["speech"], expected)
+
     async def test_native_search_coexists_with_mcp_in_both_gemini_live_transports(self):
         from app.text_agent import _web_search_tool
         from google.genai.types import LiveConnectConfig
