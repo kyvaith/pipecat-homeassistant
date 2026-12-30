@@ -178,11 +178,19 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         shell: bash
         run: |
+          notes="docs/releases/${TAG_NAME}.md"
+          notes_args=()
+          if [[ -f "${notes}" ]]; then
+            notes_args=(--notes-file "${notes}")
+          fi
           if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
-            gh release edit "${TAG_NAME}" --latest
+            gh release edit "${TAG_NAME}" --latest "${notes_args[@]}"
           else
+            if [[ ! -f "${notes}" ]]; then
+              notes_args=(--generate-notes)
+            fi
             gh release create "${TAG_NAME}" \
               --title "${TAG_NAME}" \
-              --generate-notes \
+              "${notes_args[@]}" \
               --latest
           fi
