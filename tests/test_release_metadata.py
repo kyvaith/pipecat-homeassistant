@@ -21,6 +21,13 @@ class ReleaseMetadataTests(unittest.TestCase):
         )
         self.assertEqual(fallback, strings)
 
+    def test_supervisor_is_an_optional_ordering_dependency(self):
+        manifest = json.loads(
+            (ROOT / "custom_components/pipecat_assist/manifest.json").read_text(encoding="utf-8")
+        )
+        self.assertIn("hassio", manifest["after_dependencies"])
+        self.assertNotIn("hassio", manifest["dependencies"])
+
     def test_installable_packages_have_one_version(self):
         addon = ROOT / "addons" / "pipecat_assist"
         version = tomllib.loads((addon / "pyproject.toml").read_text(encoding="utf-8"))[
