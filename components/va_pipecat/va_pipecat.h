@@ -136,7 +136,11 @@ class VaPipecat : public Component, public api::CustomAPIDevice {
 
   // esp_websocket_client_handle_t kept opaque to avoid leaking esp-idf into the header.
   void *ws_handle_{nullptr};
-  bool ws_connected_{false};
+  std::atomic<bool> ws_connected_{false};
+  // Deliver only the newest link edge to the main loop, without allocating
+  // a scheduler callback for each disconnect/error/closed event.
+  enum class LinkEvent : uint8_t { NONE, UP, DOWN };
+  std::atomic<LinkEvent> link_event_{LinkEvent::NONE};
   bool setup_complete_{false};
   SemaphoreHandle_t ws_send_mutex_{nullptr};
 

@@ -92,6 +92,7 @@ void VaPipecat::set_url(const std::string &url) {
   esp_websocket_client_stop(handle);
   esp_websocket_client_destroy(handle);
   this->ws_handle_ = nullptr;
+  this->link_event_.store(LinkEvent::NONE);
   this->connect_();
 }
 
@@ -408,6 +409,30 @@ void VaPipecat::mic_tx_task_() {
 }
 
 void VaPipecat::loop() {
+  switch (this->link_event_.exchange(LinkEvent::NONE)) {
+    case LinkEvent::UP:
+      this->cancel_timeout("va_reconnect");
+      this->reconnect_pending_ = false;
+      this->reconnect_delay_ms_ = 1000;  // reset backoff on a clean open
+      // Don't reset the failure counter / fired flag yet — a flap-and-die
+      // link would spam chimes. Only re-arm after the connection has held
+      // for kStableConnectionMs without a disconnect.
+      this->set_timeout("va_stable_connection", kStableConnectionMs, [this]() {
+        if (this->ws_connected_) {
+          this->consecutive_failures_ = 0;
+          this->repeated_failure_fired_ = false;
+          ESP_LOGD(TAG, "WS stable for %u ms — error chime re-armed",
+                   (unsigned) kStableConnectionMs);
+        }
+      });
+      break;
+    case LinkEvent::DOWN:
+      this->cancel_timeout("va_stable_connection");
+      this->schedule_reconnect_();
+      break;
+    case LinkEvent::NONE:
+      break;
+  }
   this->publish_audio_levels_();
 
   if (this->streaming_ && this->mic_source_ != nullptr) {
@@ -527,7 +552,8 @@ void VaPipecat::connect_() {
   cfg.reconnect_timeout_ms = 5000;    // ignored because disable_auto_reconnect=true
   cfg.ping_interval_sec = 60;
   cfg.pingpong_timeout_sec = 180;
-  cfg.disable_pingpong_discon = true;
+  // Detect a half-open connection even when the microphone is idle.
+  cfg.disable_pingpong_discon = false;
 
   esp_websocket_client_handle_t handle = esp_websocket_client_init(&cfg);
   if (handle == nullptr) {
@@ -540,6 +566,10 @@ void VaPipecat::connect_() {
   esp_err_t err = esp_websocket_register_events(handle, WEBSOCKET_EVENT_ANY, va_ws_event_handler, this);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "esp_websocket_register_events failed: %d", (int) err);
+    esp_websocket_client_destroy(handle);
+    this->ws_handle_ = nullptr;
+    this->schedule_reconnect_();
+    return;
   }
 
   ESP_LOGI(TAG, "Connecting to Pipecat backend");
@@ -576,6 +606,10 @@ void VaPipecat::schedule_reconnect_() {
 
   uint32_t delay = this->reconnect_delay_ms_;
   ESP_LOGI(TAG, "Scheduling reconnect in %u ms", (unsigned) delay);
+  ESP_LOGD(TAG, "Internal heap on reconnect: free=%u largest=%u minimum=%u",
+           (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+           (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+           (unsigned) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   // Backoff schedule: 1s -> 2s -> 5s -> 10s (capped).
   if (this->reconnect_delay_ms_ < 2000) {
     this->reconnect_delay_ms_ = 2000;
@@ -586,7 +620,8 @@ void VaPipecat::schedule_reconnect_() {
   }
   this->set_timeout("va_reconnect", delay, [this]() {
     this->reconnect_pending_ = false;
-    this->connect_();
+    if (!this->ws_connected_)
+      this->connect_();
   });
 }
 
@@ -596,19 +631,7 @@ void VaPipecat::on_ws_event(int32_t event_id, void *event_data) {
     case WEBSOCKET_EVENT_CONNECTED: {
       ESP_LOGI(TAG, "WS connected");
       this->ws_connected_ = true;
-      this->reconnect_delay_ms_ = 1000;  // reset backoff on a clean open
-      // Don't reset the failure counter / fired flag yet — a flap-and-die
-      // link would spam chimes. Only re-arm after the connection has held
-      // for kStableConnectionMs without a disconnect.
-      this->set_timeout("va_stable_connection", kStableConnectionMs, [this]() {
-        if (this->ws_connected_) {
-          this->consecutive_failures_ = 0;
-          this->repeated_failure_fired_ = false;
-          ESP_LOGD(TAG, "WS stable for %u ms — error chime re-armed",
-                   (unsigned) kStableConnectionMs);
-        }
-      });
-
+      this->link_event_.store(LinkEvent::UP);
       this->set_phase_("idle");
       break;
     }
@@ -644,12 +667,8 @@ void VaPipecat::on_ws_event(int32_t event_id, void *event_data) {
         ESP_LOGW(TAG, "WS disconnected (event %d)", (int) event_id);
       }
       this->ws_connected_ = false;
-      // Connection broke before the stability window elapsed — keep the
-      // failure counter and the fired flag. A flapping link won't earn
-      // a fresh chime.
-      this->cancel_timeout("va_stable_connection");
+      this->link_event_.store(LinkEvent::DOWN);
       this->set_phase_("idle");
-      this->schedule_reconnect_();
       break;
     }
     default:

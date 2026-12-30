@@ -351,6 +351,11 @@ class VaPipecatProtocol:
             return self.transcript_message("assistant", self.assistant_text, False)
 
         if message_type == "bot-interrupted":
+            # Never carry a cut-off phrase into the next reply.
+            self.assistant_segments.clear()
+            self.assistant_text = ""
+            self.assistant_emitted_text = ""
+            self.assistant_priority = 0
             self.active_tool_calls.clear()
             self.tool_start_pending = False
             if self.stop_requested:

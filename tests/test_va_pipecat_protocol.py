@@ -227,6 +227,16 @@ class VaPipecatProtocolTests(unittest.TestCase):
         self.assertEqual(message["reason"], "stopped")
         self.assertEqual(self.protocol.current_phase, "idle")
 
+    def test_interrupted_reply_does_not_prefix_next_transcript(self):
+        self.protocol.client_action('{"type":"wake"}')
+        for message in (
+            self.rtvi("bot-output", {"text": "Previous fragment"}),
+            self.rtvi("bot-interrupted"),
+            self.rtvi("bot-output", {"text": "New reply."}),
+        ):
+            self.protocol.on_rtvi_message(message)
+        self.assertEqual(self.protocol.assistant_text, "New reply.")
+
     def test_barge_in_interrupt_reopens_listening(self):
         self.protocol.client_action('{"type":"wake"}')
         self.protocol.on_rtvi_message(self.rtvi("bot-started-speaking"))
