@@ -44,7 +44,8 @@ DEFAULT_OPENAI_TTS_VOICE = "marin"
 DEFAULT_CARTESIA_MODEL = "sonic-3.5"
 DEFAULT_CARTESIA_VOICE = "f786b574-daa5-4673-aa0c-cbe3e8534c02"
 DEFAULT_ELEVENLABS_MODEL = "eleven_flash_v2_5"
-DEFAULT_ELEVENLABS_VOICE = "Xb7hH8MSUJpSbSDYk0k2"
+DEFAULT_ELEVENLABS_VOICE = "BFd5oBc2DDna33pSi4Gf"
+_RETIRED_ELEVENLABS_VOICES = {"21m00Tcm4TlvDq8ikWAM", "Xb7hH8MSUJpSbSDYk0k2"}
 DEFAULT_GOOGLE_TTS_VOICE = "en-US-Chirp3-HD-Charon"
 DEFAULT_WEB_SEARCH_MODEL = "gpt-5.5"
 DEFAULT_AWS_NOVA_SONIC_MODEL = "amazon.nova-2-sonic-v1:0"
@@ -1378,6 +1379,10 @@ def _repair_provider_defaults(config: RuntimeConfig) -> bool:
         "speechmatics": ("SPEECHMATICS_API_KEY", DEFAULT_SPEECHMATICS_MODEL, ""),
         "elevenlabs": ("ELEVENLABS_API_KEY", DEFAULT_ELEVENLABS_MODEL, DEFAULT_ELEVENLABS_VOICE),
     }
+    for item in config.integrations:
+        if item.kind == "elevenlabs" and item.default_voice in _RETIRED_ELEVENLABS_VOICES:
+            item.default_voice = DEFAULT_ELEVENLABS_VOICE
+            changed = True
     for integration_id, (env_key, default_model, default_voice) in provider_defaults.items():
         integration = config.integration(integration_id)
         if not integration:
@@ -1390,7 +1395,7 @@ def _repair_provider_defaults(config: RuntimeConfig) -> bool:
             integration.default_model = default_model
             changed = True
         if integration_id == "elevenlabs":
-            if integration.default_voice in {"", "21m00Tcm4TlvDq8ikWAM"}:
+            if not integration.default_voice:
                 integration.default_voice = DEFAULT_ELEVENLABS_VOICE
                 changed = True
             if integration.tts_streaming_mode != "sentence":
