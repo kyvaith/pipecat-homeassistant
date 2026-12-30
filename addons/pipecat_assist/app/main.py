@@ -6,7 +6,7 @@ import argparse
 import asyncio
 import base64
 import hashlib
-import hmac
+import logging
 import json
 import os
 import re
@@ -57,6 +57,7 @@ from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
+from app.api_access import ApiAccess, is_offer_path as _is_offer_path, matches
 from app.config import (
     COMPOSED_STEP_PROVIDER_KINDS,
     DEFAULT_AWS_NOVA_SONIC_MODEL,
@@ -225,8 +226,7 @@ def _extract_token(request: Request) -> str:
     return request.query_params.get("token", "")
 
 
-def _is_offer_path(path: str) -> bool:
-    return path == "/api/offer" or (path.startswith("/sessions/") and path.endswith("/api/offer"))
+app.add_middleware(ApiAccess)
 
 
 def _parse_speech_content(value: str) -> dict[str, str]:
@@ -554,14 +554,14 @@ def _normalize_inline_audio(audio: bytes, media_type: str) -> tuple[bytes, str, 
 async def protect_satellite_offer(request: Request, call_next):
     """Require the shared satellite token for direct SmallWebRTC offers."""
 
-    if _is_offer_path(request.url.path):
+    if _is_offer_path(request.scope["path"]):
         secret = STORE.load().satellite_shared_secret
-        if secret and not hmac.compare_digest(_extract_token(request), secret):
+        if not matches(_extract_token(request), secret):
             return JSONResponse({"detail": "Invalid satellite token"}, status_code=401)
     try:
         return await call_next(request)
     except Exception as err:
-        if _is_offer_path(request.url.path):
+        if _is_offer_path(request.scope["path"]):
             logger.exception("SmallWebRTC offer failed: {}", err)
             return JSONResponse({"detail": str(err) or err.__class__.__name__}, status_code=400)
         raise
@@ -837,8 +837,7 @@ async def api_status(request: Request):
         "runner": {
             "host": config.runner_host,
             "port": config.runner_port,
-            "offer_url": _offer_url(config, request),
-            "offer_path": _offer_path(config),
+            "offer_path": "api/offer",
             "esphome_ws_path": "api/assist/esphome",
         },
         "selected_flow_id": config.selected_flow_id,
@@ -857,11 +856,11 @@ async def api_esphome_satellite(websocket: WebSocket):
     """Run an authenticated PCM session for a satellite or the HA browser relay."""
 
     config = STORE.load()
-    browser = websocket.url.path.endswith("/browser/stream")
+    browser = websocket.scope["path"].endswith("/browser/stream")
     client_kind = "HA browser relay" if browser else "ESPHome satellite"
     secret = config.satellite_shared_secret
     supplied_token = _extract_token(websocket)
-    if secret and not hmac.compare_digest(supplied_token, secret):
+    if not matches(supplied_token, secret):
         logger.warning("{} rejected: invalid or missing token", client_kind)
         await websocket.close(code=4401)
         return
@@ -5849,6 +5848,10 @@ async def bot(runner_args: RunnerArguments):
 
 
 def main() -> None:
+    # Preserve the real TCP peer and keep URL capabilities out of access logs.
+    os.environ["FORWARDED_ALLOW_IPS"] = ""
+    for name in ("uvicorn.access", "uvicorn.error"):
+        logging.getLogger(name).addFilter(lambda record: "token=" not in record.getMessage())
     _configure_logging()
     parser = argparse.ArgumentParser(description="Pipecat Assist")
     runner_main(parser)

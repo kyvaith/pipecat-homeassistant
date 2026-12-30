@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import aiohttp
 from aiohttp import web
@@ -48,8 +49,8 @@ def _entry_for_id(hass: HomeAssistant, entry_id: str = "") -> ConfigEntry:
 
 
 def _addon_url(entry: ConfigEntry, path: str) -> str:
-    if path.startswith(("http://", "https://")):
-        return path
+    if "://" in path or path.startswith("//"):
+        raise web.HTTPBadGateway(text="Expected a relative add-on path.")
     return f"{entry.data[CONF_URL].rstrip('/')}/{path.lstrip('/')}"
 
 
@@ -89,10 +90,12 @@ class PipecatAssistConfigView(HomeAssistantView):
         entry = _entry_from_request(hass, request)
         data = await _load_addon_config(hass, entry)
         entry_query = f"?entry_id={entry.entry_id}" if request.query.get("entry_id") else ""
-        data["runner_offer_path"] = f"{PROXY_OFFER_PATH}{entry_query}"
-        data["runner_offer_url"] = data["runner_offer_path"]
-        data["ha_audio_streaming"] = bool(data.pop("browser_ws_path", None))
-        return web.json_response(data)
+        offer = f"{PROXY_OFFER_PATH}{entry_query}"
+        return web.json_response({
+            "runner_offer_path": offer,
+            "runner_offer_url": offer,
+            "ha_audio_streaming": bool(data.get("browser_ws_path")),
+        })
 
 
 class PipecatAssistOfferView(HomeAssistantView):
@@ -107,14 +110,18 @@ class PipecatAssistOfferView(HomeAssistantView):
         entry = _entry_from_request(hass, request)
         payload = await request.json()
         addon_config = await _load_addon_config(hass, entry)
-        offer_path = str(addon_config.get("runner_offer_path") or "api/offer")
+        offer = urlsplit(str(addon_config.get("runner_offer_path") or "api/offer"))
+        if offer.scheme or offer.netloc or offer.path.lstrip("/") != "api/offer":
+            raise web.HTTPBadGateway(text="Invalid add-on offer path.")
+        token = parse_qs(offer.query).get("token", [""])[0]
         session = async_get_clientsession(hass)
         try:
             async with asyncio.timeout(75):
                 async with session.post(
-                    _addon_url(entry, offer_path),
+                    _addon_url(entry, "api/offer"),
+                    headers={"Authorization": f"Bearer {token}"} if token else {},
                     json=payload,
-                    headers=_addon_headers(entry),
+                    allow_redirects=False,
                 ) as response:
                     body = await response.read()
                     return web.Response(
@@ -123,4 +130,4 @@ class PipecatAssistOfferView(HomeAssistantView):
                         headers={"Content-Type": response.headers.get("Content-Type", "application/json")},
                     )
         except (TimeoutError, aiohttp.ClientError) as err:
-            raise web.HTTPBadGateway(text=f"Pipecat Assist offer failed: {err}") from err
+            raise web.HTTPBadGateway(text="Pipecat Assist offer failed.") from err

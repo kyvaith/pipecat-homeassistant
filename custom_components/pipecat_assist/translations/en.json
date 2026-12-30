@@ -29,6 +29,7 @@
         "title": "Pipecat Assist",
         "description": "Connect Home Assistant to a running Pipecat Assist server.",
         "data": {
+          "token": "Remote server API token (optional)",
           "url": "Pipecat Assist URL"
         }
       }

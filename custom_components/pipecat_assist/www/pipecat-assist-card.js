@@ -872,7 +872,10 @@ class PipecatAssistCard extends HTMLElement {
   }
 
   authHeaders() {
-    if (!this.proxyMode()) return {};
+    if (!this.proxyMode()) {
+      const satellite = this.config.satellite_token;
+      return satellite ? { Authorization: "Bearer " + satellite } : {};
+    }
     const token = this._hass?.auth?.data?.access_token
       || this._hass?.connection?.options?.auth?.data?.access_token;
     return token ? { Authorization: `Bearer ${token}` } : {};
@@ -883,6 +886,7 @@ class PipecatAssistCard extends HTMLElement {
   }
 
   async loadAddonConfig() {
+    if (!this.proxyMode() && this.config.satellite_token) return { runner_offer_path: "api/offer" };
     const path = this.proxyMode()
       ? `/api/pipecat_assist/config${this.entryQuery()}`
       : "/api/assist/config";

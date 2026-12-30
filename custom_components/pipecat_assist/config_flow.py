@@ -17,7 +17,7 @@ try:
 except ImportError:
     import voluptuous as schema
 
-from .const import CONF_URL, DEFAULT_URL, DOMAIN
+from .const import CONF_TOKEN, CONF_URL, DEFAULT_URL, DOMAIN
 from .supervisor import (
     APP_ACTIVE_STATES,
     APP_REPOSITORY,
@@ -35,10 +35,13 @@ if not SUPERVISOR_URL.startswith(("http://", "https://")):
     SUPERVISOR_URL = f"http://{SUPERVISOR_URL}"
 
 
-async def _validate_url(hass: HomeAssistant, url: str, *, timeout: float = 10) -> None:
+async def _validate_url(hass: HomeAssistant, url: str, *, token: str = "", timeout: float = 10) -> None:
     session = async_get_clientsession(hass)
     async with asyncio.timeout(timeout):
-        async with session.get(f"{url.rstrip('/')}/api/assist/status") as response:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        async with session.get(
+            f"{url.rstrip('/')}/api/assist/status", headers=headers, allow_redirects=False
+        ) as response:
             if not 200 <= response.status < 300:
                 raise aiohttp.ClientError(f"Unexpected status {response.status}")
             payload = await response.json()
@@ -144,16 +147,20 @@ class PipecatAssistConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             self._suggested_url = user_input[CONF_URL].strip().rstrip("/")
+            token = user_input.get(CONF_TOKEN, "").strip()
             try:
-                await _validate_url(self.hass, self._suggested_url)
+                await _validate_url(self.hass, self._suggested_url, token=token)
             except (TimeoutError, aiohttp.ClientError, ValueError):
                 errors["base"] = "cannot_connect"
             else:
-                return await self._async_finish(self._suggested_url)
+                return await self._async_finish(self._suggested_url, token)
         return self.async_show_form(
             step_id="manual",
             data_schema=schema.Schema(
-                {schema.Required(CONF_URL, default=self._suggested_url): str}
+                {
+                    schema.Required(CONF_URL, default=self._suggested_url): str,
+                    schema.Optional(CONF_TOKEN): str,
+                }
             ),
             errors=errors,
         )
@@ -208,10 +215,13 @@ class PipecatAssistConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         assert self._app_url is not None
         return await self._async_finish(self._app_url)
 
-    async def _async_finish(self, url: str) -> config_entries.ConfigFlowResult:
+    async def _async_finish(self, url: str, token: str = "") -> config_entries.ConfigFlowResult:
         await self.async_set_unique_id(url)
         self._abort_if_unique_id_configured()
-        return self.async_create_entry(title=APP_NAME, data={CONF_URL: url})
+        data = {CONF_URL: url}
+        if token:
+            data[CONF_TOKEN] = token
+        return self.async_create_entry(title=APP_NAME, data=data)
 
     async def _async_setup_app(self) -> str:
         supervisor = _supervisor(self.hass)

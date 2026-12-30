@@ -29,6 +29,7 @@
         "title": "Pipecat Assist",
         "description": "Połącz Home Assistant z działającym serwerem Pipecat Assist.",
         "data": {
+          "token": "Token API zdalnego serwera (opcjonalny)",
           "url": "Adres Pipecat Assist"
         }
       }
